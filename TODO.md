@@ -165,7 +165,7 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [x] **Undo/manifest support** — `--undo` done (see Critical above), and
       `--history` lists past runs from a central log
       (`~/.local/state/file-organizer/history.jsonl`) with each undo command.
-- [x] **`--version`**, package at 0.2.0, GitHub release `v0.2.0`.
+- [x] **`--version`**, package at 0.3.0, GitHub release `v0.3.0`.
 - [x] **Scale.** Reading capped at `READ_CHARS` (5000; the model only sees
       ~512 tokens anyway), silhouette sampled above 2000 files, per-stage
       timings in the INFO log. Numbers in the README.
@@ -206,6 +206,11 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       It would put a plain-text copy of the documents in `~/.cache` (today
       only vectors), and naming, CPF flags and language detection all need
       the text, so it only pays if reading dominates warm runs.
+- [ ] **Native desktop app** (decided 2026-12-11; reverses the "no desktop
+      GUI" below). Toolkit not chosen yet. It needs embedding progress: today
+      that is a tqdm bar on the terminal, which neither `--ui` nor an app can
+      read (the page just says "generating embeddings..."), so
+      `Embedder.encode` has to report it another way (log lines or a callback).
 - Not doing: grouping numbered series (`aula01..aula12`) — no folder has
   shown them split yet; CLI messages in Portuguese — the README is English.
 
@@ -302,8 +307,6 @@ No new pip dependency in any of them (the ONNX switch replaces two).
 
 ## Explicitly not doing (considered, rejected — don't re-propose without new info)
 
-- Desktop GUI toolkit (Qt/tkinter) — the UI asked for on 2026-11-19 is the
-  local web page in the roadmap above (stdlib only, works on every OS).
 - Any cloud/API-based keyword extraction or embeddings — violates the
   local-only constraint this project is built on.
 - Duplicate/near-duplicate file detection — no evidence anyone's hit this;
