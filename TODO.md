@@ -142,9 +142,10 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       - filename repeated once instead of twice: changes 3 of 18 names, a wash.
       The real limits are noisy PDF text and that a good name is a summary.
       Seen on 134 real PDFs (2026-12-11): names of people from signatures
-      (`Amadeu_paz_adriano` for insurance papers) and extraction debris
-      (`Oes_diferenciais` from "equações", `Circuitos_el´etricos` with a
-      spacing accent).
+      (`Amadeu_paz_adriano` for insurance papers) - still open; and LaTeX
+      PDFs' spacing accents (`Oes_diferenciais`, `Circuitos_el´etricos`) -
+      fixed: `utils._join_spacing_accents`, and `_folder_name` compares words
+      without accents (`Circuitos_eletricos_elétricos` -> `Circuitos_eletricos`).
 - [x] **Calinski-Harabasz voted k=2 on nearly every real folder**, so the
       median collapsed to min(elbow, silhouette). It bit on the 68-file demo:
       k=4, adjusted Rand 0.35. Swapped for Davies-Bouldin (lower = better):
@@ -182,7 +183,7 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [x] **Undo/manifest support** — `--undo` done (see Critical above), and
       `--history` lists past runs from a central log
       (`~/.local/state/file-organizer/history.jsonl`) with each undo command.
-- [x] **`--version`**, package at 0.3.0, GitHub release `v0.3.0`.
+- [x] **`--version`**, package at 0.3.1, GitHub release `v0.3.1`.
 - [x] **Scale.** Reading capped at `READ_CHARS` (5000; the model only sees
       ~512 tokens anyway), silhouette sampled above 2000 files, per-stage
       timings in the INFO log. Numbers in the README.
@@ -225,13 +226,16 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       `--no-cache`), keyed by the sha256 of the file's bytes. On the PDFs:
       reading 10.0 s -> 0.1 s, the whole re-run 14.4 s -> 3.0 s. Matters most
       for `--into` from cron, which reads the whole archive every run.
-- [ ] **Picking k and naming dominate big folders.** Re-run on 1,971 license
-      texts: reading 7 s, embedding 1.5 s (cache), picking k 56 s (11 s in a
-      later run on its own - time it again; 9 KMeans with `n_init=10`, plus
-      silhouette and Davies-Bouldin), naming 46 s (YAKE
-      on each cluster's concatenated text; one folder had 1,433 files). Leads:
-      `n_init`, and capping the text YAKE sees per cluster. Measure the
-      folder names before and after.
+- Measured, not changed (2026-12-11): **picking k and naming on big
+  folders.** A first re-run on 1,971 license texts said k 56 s and names
+  46 s, but that run shared the CPU; alone and cached it is 28 s in all:
+  k 11 s, names 14 s. `n_init="auto"` cut k to 2 s but changed the demo's
+  k (10 -> 8, ARI 0.899 -> 0.892) and the PDFs' (9 -> 10). Giving YAKE only
+  the 50 files nearest each cluster's centre cut names to 3 s and kept
+  every demo and PDF name, but renamed the 468-file license folder
+  (`Public_license_implied_warranties` -> `Software_copyright_notice`), not
+  clearly better. ~11 s on 2,000 files isn't worth either; revisit if
+  someone runs 10,000+.
 - [ ] **Native desktop app** (decided 2026-12-11; reverses the "no desktop
       GUI" below). Toolkit not chosen yet. It needs embedding progress: today
       that is a tqdm bar on the terminal, which neither `--ui` nor an app can
