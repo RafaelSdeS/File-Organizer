@@ -72,7 +72,7 @@ def parse_args():
     parser.add_argument("--into", metavar="DIR", default=config.get("into"), help="File documents into the subfolders DIR already has, when they fit; the rest get new folders in DIR")
     parser.add_argument("--depth", type=int, default=config.get("depth", 1), help="Folder levels: 2+ splits big folders (20+ files) into subfolders (default: 1)")
     parser.add_argument("--llm-names", metavar="MODEL", default=config.get("llm_names"), help="Name folders with this model on a local Ollama server (127.0.0.1:11434), one request per folder; keyword names otherwise")
-    parser.add_argument("--no-cache", action="store_true", default=config.get("no_cache", False), help="Don't read or write the embedding cache (~/.cache/file-organizer/embeddings.sqlite)")
+    parser.add_argument("--no-cache", action="store_true", default=config.get("no_cache", False), help="Don't read or write the embedding and PDF/image text cache (~/.cache/file-organizer/embeddings.sqlite)")
     parser.add_argument("--include-all", action="store_true", default=config.get("include_all", False), help="Don't skip hidden entries or known noise directories (.git, __pycache__, node_modules, etc.) - process everything")
     parser.add_argument("--exclude", action="append", default=list(config.get("exclude", [])), metavar="PATTERN", help="Glob pattern to skip (e.g. '*.log'); can be given multiple times")
     verbosity = parser.add_mutually_exclusive_group()

@@ -67,7 +67,7 @@ The demo texts are the opening sections of Wikipedia articles, CC BY-SA 4.0 (see
 
 On a laptop CPU, about 2,000 files (a third of them PDFs) take about 4 minutes, two thirds of it computing the embeddings. Only the first 5,000 characters of each file are read, since the model sees about 512 tokens anyway. With `--verbose` or the default logging, each stage reports its time.
 
-Embeddings are cached in `~/.cache/file-organizer/embeddings.sqlite` (readable only by you; entries unused for 90 days are dropped; `--no-cache` skips it, deleting the file clears it). A second run on the same folder embeds nothing and doesn't even load the model: on the demo, embedding goes from 8 s to 0 and the whole run takes about 5 s.
+Embeddings are cached in `~/.cache/file-organizer/embeddings.sqlite` (readable only by you; entries unused for 90 days are dropped; `--no-cache` skips it, deleting the file clears it). A second run on the same folder embeds nothing and doesn't even load the model: on the demo, embedding goes from 8 s to 0 and the whole run takes about 5 s. The same file keeps the text extracted from PDFs and images (parsing and OCR are the slow part of reading), keyed by a hash of each file's bytes, so a moved or renamed file is still found: on 134 real PDFs a second run reads them in 0.1 s instead of 10 s and takes 3 s in all instead of 14.
 
 The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.00000 on every demo document), the same speed, and about 130 MB of dependencies instead of about 900 MB (several GB with PyTorch's default CUDA build). CPU only.
 
@@ -111,7 +111,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--plan FILE` / `--apply FILE` | Write the proposal as an editable text file instead of moving; apply a (hand-edited) plan |
 | `--depth N` | `2` or more splits folders of 20+ files into subfolders (default `1`) |
 | `--llm-names MODEL` | Name folders with a model on a local [Ollama](https://ollama.com) server, one request per folder (default off: keyword names). With `qwen2.5:1.5b`, 7 of the demo's 10 names were better than the keyword ones (`Classical_Music` for `Bach_bio_piano`) and 2 worse |
-| `--no-cache` | Don't read or write the embedding cache |
+| `--no-cache` | Don't read or write the cache (embeddings, and the text of PDFs and images) |
 | `--report DIR` | Save the three charts above for this run (needs `[viz]`) |
 | `--misc-threshold N` | Send to `Misc` documents more than mean + N std from their cluster centre, closer to another cluster, or alone in one; `0` disables `Misc` (default `2.0`) |
 | `--max-clusters N` | Largest k to consider (default `10`) |

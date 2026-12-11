@@ -752,6 +752,27 @@ class TestRoadmapFeatures(unittest.TestCase):
         self.mock_model.encode.assert_called_once()
         self.assertEqual(first, second)
 
+    def test_pdf_text_is_read_once_per_content(self):
+        """The text cache: an unchanged PDF isn't parsed again, a changed one
+        is; other formats are always read, and so is everything with
+        use_cache=False."""
+        src = self.root / "src"
+        src.mkdir()
+        for name in ("a.pdf", "b.pdf", "c.txt"):
+            (src / name).write_bytes(name.encode())
+        self.mock_model.encode.side_effect = lambda texts, **kw: np.random.default_rng(len(texts)).random((len(texts), 4))
+        self.mock_kw_extractor.extract_keywords.return_value = [("topic", 0.5)]
+        with patch("src.document_analyzer.analyzer.read_file", return_value="some text") as read:
+            for expected in (3, 4):  # 2 PDFs + c.txt, then c.txt only
+                self.analyzer.analyze_directory(str(src))
+                self.assertEqual(read.call_count, expected)
+            (src / "a.pdf").write_bytes(b"changed")
+            self.analyzer.analyze_directory(str(src))
+            self.assertEqual(read.call_count, 6)  # a.pdf + c.txt
+            self.analyzer.use_cache = False
+            self.analyzer.analyze_directory(str(src))
+            self.assertEqual(read.call_count, 9)
+
     @unittest.skipIf(os.name == "nt", "POSIX permissions")
     def test_cache_file_is_private(self):
         from src.document_analyzer import analyzer as analyzer_module

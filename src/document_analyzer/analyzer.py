@@ -232,20 +232,70 @@ def _is_noise_entry(name, skip_noise, exclude_patterns):
     return any(fnmatch.fnmatch(name, pattern) for pattern in exclude_patterns)
 
 
-def _read_content(full_path):
+def _read_content(full_path, db=None):
     """A file's text for embedding, or None (not a readable type, or failed
-    to read - such a file is still clustered by its name)."""
+    to read - such a file is still clustered by its name).
+
+    With db (the cache), the text of PDFs and images - the slow readers,
+    pypdf and OCR - is kept under a hash of the file's bytes, so an
+    unchanged file isn't parsed again, even moved or renamed. Other formats
+    read in milliseconds and aren't stored.
+    ponytail: a change to the readers only shows once the cache is deleted
+    or with --no-cache.
+    """
     ext = os.path.splitext(full_path)[1].lower()
+    key = _text_key(full_path) if db is not None and (ext == ".pdf" or ext in image_files) else None
+    if key:
+        try:
+            row = db.execute("SELECT text FROM texts WHERE key = ?", (key,)).fetchone()
+            if row:
+                db.execute("UPDATE texts SET last_seen = ? WHERE key = ?", (time.time(), key))
+                return row[0]
+        except sqlite3.Error as e:
+            logger.debug(f"Text cache unreadable, reading {full_path}: {e}")
     try:
         if ext in readable_files:
-            return read_file(full_path, max_chars=READ_CHARS)
-        if ext in audio_files:
-            return read_audio_metadata(full_path)
-        if ext in image_files:
-            return ocr_image(full_path)
-    except Exception as e:
+            text = read_file(full_path, max_chars=READ_CHARS)
+        elif ext in audio_files:
+            text = read_audio_metadata(full_path)
+        elif ext in image_files:
+            text = ocr_image(full_path)
+        else:
+            return None
+    except Exception as e:  # not cached: it may be a passing problem
         logger.warning(f"Failed to read {full_path}: {e}")
-    return None
+        return None
+    if key:
+        try:
+            db.execute("INSERT OR REPLACE INTO texts VALUES (?, ?, ?)", (key, text, time.time()))
+        except sqlite3.Error as e:
+            logger.debug(f"Could not cache the text of {full_path}: {e}")
+    return text
+
+
+def _text_key(path):
+    """The text cache's key: the file's sha256 plus what else changes the
+    text read from it (installing tesseract makes scans readable)."""
+    try:
+        with open(path, "rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+    except OSError:
+        return None
+    return f"{digest}:{READ_CHARS}:{bool(TESSERACT)}"
+
+
+def _close_text_cache(db):
+    """Commit the texts read this run and drop those unseen for
+    CACHE_MAX_AGE_DAYS."""
+    if db is None:
+        return
+    try:
+        with db:
+            db.execute("DELETE FROM texts WHERE last_seen < ?", (time.time() - CACHE_MAX_AGE_DAYS * 86400,))
+    except sqlite3.Error as e:
+        logger.warning(f"Could not update the text cache: {e}")
+    finally:
+        db.close()
 
 
 def _cache_key(text):
@@ -260,8 +310,9 @@ def _open_cache():
     try:
         os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
         db = sqlite3.connect(CACHE_PATH)
-        os.chmod(CACHE_PATH, 0o600)  # vectors are derived from document content
+        os.chmod(CACHE_PATH, 0o600)  # vectors and PDF/image text come from document content
         db.execute("CREATE TABLE IF NOT EXISTS docs (key TEXT PRIMARY KEY, vec BLOB, last_seen REAL)")
+        db.execute("CREATE TABLE IF NOT EXISTS texts (key TEXT PRIMARY KEY, text TEXT, last_seen REAL)")
         return db
     except (sqlite3.Error, OSError) as e:
         logger.warning(f"Embedding cache unavailable ({CACHE_PATH}): {e}")
@@ -398,6 +449,7 @@ class DocumentAnalyzer:
         # Filled by analyze_directory / _find_optimal_clusters, for --report.
         self.last_run = None
         self.k_scores = None
+        self._text_db = None  # the cache, open only while analyze_directory reads files
 
     @property
     def model(self):
@@ -452,6 +504,7 @@ class DocumentAnalyzer:
             # big folders.
             started = time.perf_counter()
 
+            self._text_db = _open_cache() if self.use_cache else None
             archive = self._scan_archive(into) if into else []
             # The --into folders are destinations, not documents: never
             # cluster them (or `into` itself, if it sits inside `path`).
@@ -463,7 +516,7 @@ class DocumentAnalyzer:
                         continue
                     try:
                         if entry.is_file():
-                            file_data = {"Path": entry.name, "Content": _read_content(entry.path)}
+                            file_data = {"Path": entry.name, "Content": _read_content(entry.path, self._text_db)}
                         else:
                             if entry.is_symlink():
                                 logger.info(f"Skipping symlinked directory: {entry.name}")
@@ -482,7 +535,9 @@ class DocumentAnalyzer:
                     except Exception as e:
                         logger.error(f"Error processing entry {entry.name}: {str(e)}")
                         continue
-            
+            _close_text_cache(self._text_db)
+            self._text_db = None
+
             if not files_data:
                 raise ValueError("No valid files found in directory")
             
@@ -589,7 +644,8 @@ class DocumentAnalyzer:
         """[(folder, text)] for every file under each top-level subfolder of
         `into` - the folders --into can file new documents into.
         ponytail: reads every archive file on each run (the cache saves the
-        encoding, not the reading); nested folders aren't targets of their own.
+        encoding, and the reading only for PDFs and images); nested folders
+        aren't targets of their own.
         """
         with os.scandir(into) as entries:
             folders = [e for e in entries if e.is_dir(follow_symlinks=False)
@@ -601,7 +657,7 @@ class DocumentAnalyzer:
                 for name in files:
                     if name == ORGANIZED_MARKER or _is_noise_entry(name, self.skip_noise, self.exclude_patterns):
                         continue
-                    content = _read_content(os.path.join(root, name))
+                    content = _read_content(os.path.join(root, name), self._text_db)
                     docs.append((folder.name, create_weighted_text(name, content, path_weight=self.path_weight)))
         return docs
 
@@ -712,7 +768,7 @@ class DocumentAnalyzer:
                 # Once the folder has enough text for the embedding, the rest
                 # of its files only contribute their names.
                 full = len(file_data["Content"]) >= READ_CHARS
-                file_data["Content"] += entry.name + ((None if full else _read_content(full_path)) or "")
+                file_data["Content"] += entry.name + ((None if full else _read_content(full_path, self._text_db)) or "")
 
             else:
                 if entry.is_symlink():
