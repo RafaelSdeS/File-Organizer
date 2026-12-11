@@ -1,0 +1,84 @@
+# Architecture
+
+How the code is laid out, for contributors. What the tool does for a user is in `README.md`; the rules every change must keep are in `CLAUDE.md`. The comments and docstrings carry the measurements behind each choice.
+
+## Pipeline: `analyzer.py`
+
+`DocumentAnalyzer` proposes folders; it never moves anything. `analyze_directory(path, into=None, folders=None)` returns `{folder: [file names]}`, and runs these stages in order:
+
+1. **Scan.** `_scan_directory` reads one entry per top-level file, and `_analyze_folder` turns each subfolder into a single document (its files' names and text, recursively).
+   - Skipped:
+     - noise (`_is_noise_entry`: dotfiles and `DEFAULT_SKIP_NAMES` unless `--include-all`; `--exclude` globs always);
+     - symlinked folders (cycles);
+     - folders holding `ORGANIZED_MARKER` (a previous run's output);
+     - `--into`'s folders.
+   - `read_content(path, db)` picks the reader by extension and returns `None` for anything else. It also returns `None` on a read failure, after one warning; such a file is clustered by name only.
+   - The text of PDFs and images is cached under a hash of the file's bytes (`_text_key`). The cache connection (`self._text_db`) is open only during the scan and closed in a `finally`.
+2. **Text.** `utils.create_weighted_text`: the name's words `path_weight` times, then the content (`None` → the name only).
+3. **Embed.** `_embed`: cached in sqlite (`CACHE_PATH`, table `docs`).
+   - The key includes the model revision and the prefixed text, so it survives moves and never needs invalidation.
+   - Rows older than 90 days are dropped, and the file is chmod 0600.
+   - Cache errors only warn; `--no-cache` bypasses both caches.
+   - The model loads lazily (`model` property → `_load_model`, `local_files_only=True` first: otherwise huggingface_hub phones home on every load). `HF_HUB_DISABLE_TELEMETRY` is set at the top of `analyzer.py`, before `.embed` imports huggingface_hub, which reads it at import.
+4. **Centre by language.** `_detect_languages` (stopword counts among `AUTO_LANGS` or `--lang`'s list) → `_center_by_language`. Without it, a pt+en folder clusters by language instead of by topic.
+5. **Group.**
+   - `--into` (`_assign_to_folders`): each document goes to the nearest archive-folder prototype within mean + `misc_threshold`·std. The leftovers are clustered; fewer than 3 leftovers go to Misc.
+   - `folders=int` (`--folders N`): exactly N clusters, no Misc.
+   - `folders=[names]`: N clusters, each named by `linear_sum_assignment` against the *uncentred* centres.
+   - Otherwise `_cluster`: `_find_optimal_clusters` (silhouette picks k; elbow and Davies-Bouldin are only recorded for `--report`), then KMeans, then `_misc_labels` (far from the centroid, negative silhouette, or a cluster smaller than `min_files` → `-1` = `MISC_FOLDER`).
+6. **Name.** `_organize_clusters(paths, texts, labels, embeddings, depth, parent)`:
+   - `_cluster_name` → `_folder_name` (top-2 YAKE keywords, minus shared words and the parent's words; `Cluster_<n>` if nothing is left), or `_llm_folder_name` with `--llm-names`.
+   - Two clusters with the same name merge.
+   - With `depth > 1`, clusters of `SPLIT_MIN`+ files are re-clustered into `Parent/Child`, and their misfits stay in `Parent`.
+   - `--spaced-names` changes `_` to spaces only in names made here, never in `--into`'s folders or the user's own.
+7. **Finish.**
+   - `_keep_stems_together` keeps `report.pdf` and `report.docx` together.
+   - `sensitive_kinds` flags CPF and card numbers.
+   - `self.last_run` stores `paths`, `texts`, `embeddings`, `k_scores`, `scores` (cosine to the folder centre) and `sensitive`; `report.py`, the plan file and the app read it.
+
+`split_folder(name, files)` is the app's Split: it re-clusters part of `last_run` into `name/Child` folders.
+
+Everything works on plain lists and numpy object arrays. pandas was removed because it turned a missing `Content` into a truthy `NaN`, which crashed the sensitive check.
+
+## Modules
+
+**`organize.py`**: the filesystem side, stdlib only.
+- `organize_files(folders, source, target=None, copy=False)` creates folders level by level and drops `ORGANIZED_MARKER` only into folders it creates. With `--into`, the destinations are the user's own folders, and those must stay visible to later runs.
+- It writes a manifest (`MANIFEST_PREFIX…json`), appends to `HISTORY_PATH` (`$XDG_STATE_HOME/file-organizer/history.jsonl`), and returns the manifest path or `None`.
+- `undo_organize(manifest)` deletes a copy only while its original exists, removes marker-only folders bottom-up, deletes the manifest when nothing was skipped, and returns `(entries, skipped)`.
+- `read_history()` returns runs newest first.
+
+**`utils.py`**: readers.
+- `read_file(path, max_chars)` handles pypdf (`_ocr_pdf` fallback for scans, `_join_spacing_accents`), `ZIPPED_XML_FORMATS` (docx/pptx/odt/xlsx, stdlib zip+XML), `_rtf_to_text`, and chardet-decoded text. It raises on bad files and leaves the logging to the caller.
+- `ocr_image` runs the `tesseract` binary when present.
+- Audio (`read_audio_metadata`: TinyTag + Vosk via ffmpeg) is optional and degrades to `None` when its deps are missing.
+- `sensitive_kinds` uses CPF check digits and Luhn on 13-19 digits starting 2-6. It is a hint for a human, never an action. CNPJ is deliberately not flagged, because every letterhead has one.
+
+**`embed.py`: `Embedder`** runs `intfloat/multilingual-e5-small` on onnxruntime (no torch): 512 tokens, mean pooling, L2-normalized, batches of 8. The int8 ONNX file was 38% faster but only 0.987 cosine to the reference, so it was rejected.
+
+**`main.py`**: the CLI.
+- `--history`, `--undo` (`last` = the newest run not yet undone) and `--apply` short-circuit before any analyzer is built.
+- Otherwise it builds `DocumentAnalyzer` from the flags, prints the structure, and stops at `--dry-run`/`--plan`. If not stopped, it confirms (or takes `-y`) and calls `_organize`, which runs `organize_files` and prints the undo command.
+- `--into` becomes the target (over `--target-dir`).
+- Config: `_load_config()` reads `CONFIG_PATH` before the parser is built, and every flag's `default=` comes from it, so an explicit flag always wins.
+- `gui()` is `main()` with `--ui`; it backs the `file-organizer` gui-script, which shows no console on Windows.
+
+**`plan.py`**: the `--plan` text format (header with source/target, `[Folder]` sections, `score<TAB>file` lines, `# sensitive:` comments).
+- `validate_folders` rejects `\`, `:`, empty/`.`/`..` path parts, separators in file names, duplicates, and files that aren't in the source.
+- `parse_folders` reads `--folders`: `""` → `None`, digits → int, otherwise validated names.
+
+**`app.py`**: `App(tk.Tk)`, a native window calling the analyzer directly (no server).
+- Analysis and Split run in `_background` threads; results come back through a `queue.Queue` that `_poll` drains with `after`, because Tk isn't thread-safe.
+- `_Progress` turns the package's INFO logs into the status line.
+- It uses its own light/dark theme on ttk `clam` (`PALETTES`, `_apply_theme`), on all OSes.
+- It speaks Portuguese when the locale starts with `pt` (the `PT` dict + `t()`); pipeline messages stay English.
+- The map is a squarified treemap (`_squarify`) or t-SNE dots (`report.tsne_xy`).
+
+**`report.py`**: `--report DIR` writes `map.png`, `k_selection.png` and `similarity.png`. matplotlib is optional (the `[viz]` extra) and imported lazily. The map uses one highlight hue plus outlines and labels, because more than 3 categorical colours on one scatter fails colour-blind checks.
+
+## Tests and CI
+
+- `test_analyzer.py`: `TestDocumentAnalyzer.setUp` patches `Embedder`, `yake.KeywordExtractor`, `HISTORY_PATH` and `CACHE_PATH`. `self.mock_model`/`self.mock_kw_extractor` are configured per test. `TestRoadmapFeatures` calls `TestDocumentAnalyzer.setUp(self)` instead of subclassing, which would rerun every inherited test.
+- `test_quality.py` (`RUN_QUALITY=1`) checks the demo against `examples/demo_topics.tsv` (adjusted Rand ≥ 0.8, no monolingual folders) and proves the offline claim. After `_load_model()` warms the cache, `offline_guard` refuses *and records* any non-loopback socket use. Recording matters because huggingface_hub silently falls back to its cache when a request fails.
+- CI: unit tests run on ubuntu/windows/macos × 3.12 plus ubuntu × 3.13. The quality job caches the HF model under the key `hf-e5-small-onnx-<revision>`.
+- README images: `organize-files examples/demo --dry-run --lang pt,en --report docs/img`. The demo texts are Wikipedia excerpts (CC BY-SA); their credits live in `examples/ATTRIBUTION.md`, outside `demo/`, so the credits file isn't clustered too.

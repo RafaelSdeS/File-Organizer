@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from src.document_analyzer import main as main_module
+from src.document_analyzer.organize import organize_files
 
 # Analyzer knobs the tests below don't set: --no-cache, --depth, --llm-names.
 NEW_KNOB_DEFAULTS = {"use_cache": True, "depth": 1, "llm_names": None, "min_files": 2, "spaced_names": False}
@@ -34,6 +35,10 @@ class TestMainCLI(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.mock_analyzer = self.mock_analyzer_cls.return_value
         self.mock_analyzer.analyze_directory.return_value = {"Cluster_one": ["a.txt"]}
+        # The real one would create some/dir for every -y test.
+        organize_patcher = patch('src.document_analyzer.main.organize_files', return_value=None)
+        self.mock_organize = organize_patcher.start()
+        self.addCleanup(organize_patcher.stop)
 
     def _run(self, argv):
         with patch('sys.argv', ["main.py"] + argv):
@@ -75,36 +80,36 @@ class TestMainCLI(unittest.TestCase):
         manifest.write_text("[]")
         history = [{"manifest": str(Path(self.tmp_dir.name) / "gone.json")}, {"manifest": str(manifest)}]
         with patch('src.document_analyzer.main.read_history', return_value=history), \
-                patch('src.document_analyzer.main.undo_organize') as undo:
+                patch('src.document_analyzer.main.undo_organize', return_value=(1, 0)) as undo:
             self._run(["--undo", "last"])
         undo.assert_called_once_with(str(manifest))
 
     def test_dry_run_skips_move(self):
         self._run(["some/dir", "--dry-run"])
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_declining_prompt_skips_move(self):
         with patch('builtins.input', return_value="n"):
             self._run(["some/dir"])
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_confirming_prompt_moves(self):
         with patch('builtins.input', return_value="y"):
             self._run(["some/dir"])
-        self.mock_analyzer.organize_files.assert_called_once_with(
+        self.mock_organize.assert_called_once_with(
             {"Cluster_one": ["a.txt"]}, "some/dir", None, copy=False
         )
 
     def test_yes_flag_skips_prompt(self):
         with patch('builtins.input', side_effect=AssertionError("should not prompt")):
             self._run(["some/dir", "--yes"])
-        self.mock_analyzer.organize_files.assert_called_once_with(
+        self.mock_organize.assert_called_once_with(
             {"Cluster_one": ["a.txt"]}, "some/dir", None, copy=False
         )
 
     def test_target_dir_passed_through(self):
         self._run(["some/dir", "--target-dir", "other/dir", "-y"])
-        self.mock_analyzer.organize_files.assert_called_once_with(
+        self.mock_organize.assert_called_once_with(
             {"Cluster_one": ["a.txt"]}, "some/dir", "other/dir", copy=False
         )
 
@@ -148,7 +153,7 @@ class TestMainCLI(unittest.TestCase):
 
     def test_copy_flag_passed_to_organize_files(self):
         self._run(["some/dir", "-y", "--copy"])
-        self.mock_analyzer.organize_files.assert_called_once_with(
+        self.mock_organize.assert_called_once_with(
             {"Cluster_one": ["a.txt"]}, "some/dir", None, copy=True
         )
 
@@ -158,12 +163,12 @@ class TestMainCLI(unittest.TestCase):
         mock_save.assert_called_once_with(
             self.mock_analyzer.last_run, {"Cluster_one": ["a.txt"]}, "out"
         )
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_report_failure_does_not_move_files(self):
         with patch('src.document_analyzer.report.save_report', side_effect=ImportError("no matplotlib")):
             self._run(["some/dir", "-y", "--report", "out"])
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_verbose_sets_debug_level(self):
         self._run(["some/dir", "-y", "--verbose"])
@@ -180,7 +185,7 @@ class TestMainCLI(unittest.TestCase):
     def test_analysis_failure_does_not_move_files(self):
         self.mock_analyzer.analyze_directory.side_effect = ValueError("bad path")
         self._run(["some/dir", "-y"])
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_config_file_provides_defaults(self):
         self.config_path.write_text("path_weight = 7\nmax_clusters = 4\n")
@@ -236,7 +241,7 @@ class TestMainCLI(unittest.TestCase):
         self.mock_analyzer_cls.assert_not_called()
 
     def test_undo_flag_calls_undo_organize_and_skips_pipeline(self):
-        with patch('src.document_analyzer.main.undo_organize') as mock_undo:
+        with patch('src.document_analyzer.main.undo_organize', return_value=(1, 0)) as mock_undo:
             self._run(["--undo", "manifest.json"])
         mock_undo.assert_called_once_with("manifest.json")
         self.mock_analyzer_cls.assert_not_called()
@@ -247,7 +252,7 @@ class TestMainCLI(unittest.TestCase):
         self.mock_analyzer_cls.side_effect = ValueError("max_clusters must be at least 3")
         self._run(["some/dir", "--max-clusters", "2", "-y"])
         self.mock_analyzer.analyze_directory.assert_not_called()
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_plan_writes_a_plan_and_moves_nothing(self):
         self.mock_analyzer.last_run = {"scores": {"a.txt": 0.5}, "sensitive": {}}
@@ -256,7 +261,7 @@ class TestMainCLI(unittest.TestCase):
             self._run(["some/dir", "--plan", plan])
         with open(plan, encoding="utf-8") as f:
             self.assertIn("[Cluster_one]\n0.50\ta.txt", f.read())
-        self.mock_analyzer.organize_files.assert_not_called()
+        self.mock_organize.assert_not_called()
 
     def test_apply_moves_files_as_the_plan_says_without_loading_the_model(self):
         source = Path(self.tmp_dir.name) / "src"
@@ -264,8 +269,8 @@ class TestMainCLI(unittest.TestCase):
         (source / "a.txt").write_text("x")
         plan = Path(self.tmp_dir.name) / "plan.txt"
         plan.write_text(f"# organize-files plan\tsource={source}\ttarget={source}\n[Renamed by hand]\na.txt\n", encoding="utf-8")
-        with patch('src.document_analyzer.analyzer.HISTORY_PATH', str(Path(self.tmp_dir.name) / "history.jsonl")), \
-             patch('builtins.print'):
+        with patch('src.document_analyzer.organize.HISTORY_PATH', str(Path(self.tmp_dir.name) / "history.jsonl")), \
+             patch('src.document_analyzer.main.organize_files', organize_files), patch('builtins.print'):
             self._run(["--apply", str(plan), "-y"])
         self.assertTrue((source / "Renamed by hand" / "a.txt").exists())
         self.mock_analyzer_cls.assert_not_called()
@@ -281,7 +286,7 @@ class TestMainCLI(unittest.TestCase):
     def test_into_analyzes_against_and_moves_into_existing_folders(self):
         self._run(["some/dir", "-y", "--into", "archive"])
         self.mock_analyzer.analyze_directory.assert_called_once_with("some/dir", into="archive", folders=None)
-        self.mock_analyzer.organize_files.assert_called_once_with({"Cluster_one": ["a.txt"]}, "some/dir", "archive", copy=False)
+        self.mock_organize.assert_called_once_with({"Cluster_one": ["a.txt"]}, "some/dir", "archive", copy=False)
 
     def test_new_knobs_reach_the_analyzer(self):
         self._run(["some/dir", "-y", "--no-cache", "--depth", "2", "--llm-names", "qwen2.5:1.5b"])

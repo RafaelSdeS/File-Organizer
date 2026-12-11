@@ -1,6 +1,5 @@
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
-import pandas as pd
 import fnmatch
 import functools
 import logging
@@ -222,109 +221,92 @@ def _read_zipped_xml(file_path, pattern, tags):
             texts.extend("".join(node.itertext()) for node in root.iter() if node.tag in tags)
     return "\n".join(text for text in texts if text)
 
+TEXT_FILES = {".txt", ".md", ".csv", ".xml"}
+# Read by read_file; the extensions not listed in these three sets are
+# clustered by their name only.
+READABLE_FILES = {".pdf", ".rtf", *ZIPPED_XML_FORMATS, *TEXT_FILES}
+AUDIO_FILES = {".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a", ".aiff", ".opus"}  # read_audio_metadata
+IMAGE_FILES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}  # ocr_image, with tesseract
+
+
 def read_file(file_path, max_chars=None):
     """Text content of a document; with max_chars, only (about) that much
     of its start - PDFs stop extracting pages and text files stop reading
-    once they have it, which is most of the cost on large files."""
-    try:
-        # Check if file exists and is accessible
-        if not os.path.exists(file_path):
-            raise FileNotFoundError(f"File not found: {file_path}")
-        if not os.access(file_path, os.R_OK):
-            raise PermissionError(f"Permission denied for file: {file_path}")
-        
-        # Get file size to check for empty files
-        file_size = os.path.getsize(file_path)
-        if file_size == 0:
-            logger.info(f"Empty file detected: {file_path}")
-            return ""
-        
-        # Determine file type
-        _, ext = os.path.splitext(file_path)
-        ext = ext.lower()
-        
-        # Handle PDF files
-        if ext == '.pdf':
-            try:
-                with open(file_path, 'rb') as file:
-                    reader = PdfReader(file)
-                    text = ""
-                    for page in reader.pages:
-                        page_text = page.extract_text()
-                        if page_text:
-                            text += page_text
-                        if max_chars and len(text) >= max_chars:
-                            break
-                    if not text:
-                        text = _ocr_pdf(reader, max_chars)
-                    if not text:
-                        logger.info(f"No text found in PDF file: {file_path}")
-                        return ""
-                    return _join_spacing_accents(text[:max_chars])
-            except PdfReadError as e:
-                logger.error(f"Invalid PDF format: {file_path} - {str(e)}")
-                raise ValueError(f"Invalid PDF format: {file_path}")
-        
-        # Handle Office documents (docx/pptx/odt are zips of XML parts)
-        elif ext in ZIPPED_XML_FORMATS:
-            try:
-                text = _read_zipped_xml(file_path, *ZIPPED_XML_FORMATS[ext])
-                if not text:
-                    logger.info(f"No text found in {ext} file: {file_path}")
-                return text[:max_chars]
-            except (zipfile.BadZipFile, KeyError, ET.ParseError) as e:
-                logger.error(f"Invalid {ext} format: {file_path} - {str(e)}")
-                raise ValueError(f"Invalid {ext} format: {file_path}")
+    once they have it, which is most of the cost on large files.
+    Raises on a missing, unreadable, malformed or unsupported file; the
+    caller decides whether that is worth a log line."""
+    if os.path.getsize(file_path) == 0:  # also raises FileNotFoundError
+        logger.info(f"Empty file detected: {file_path}")
+        return ""
+    ext = os.path.splitext(file_path)[1].lower()
 
-        elif ext == '.rtf':
+    if ext == '.pdf':
+        try:
             with open(file_path, 'rb') as file:
-                # RTF is 7-bit ASCII; anything else is escaped inside it.
-                text = _rtf_to_text(file.read().decode('latin-1'))
-            if not text:
-                logger.info(f"No text found in RTF file: {file_path}")
-            return text[:max_chars]
-
-        # Handle text files
-        elif ext in ['.txt', '.md', '.csv', '.xml']:
-            try:
-                with open(file_path, 'rb') as file:
-                    # Up to 4 bytes per character in UTF-8.
-                    raw_content = file.read(max_chars * 4 if max_chars else -1)
-                # chardet is slow on big inputs; the first 64 KB are plenty.
-                encoding = chardet.detect(raw_content[:65536])['encoding'] or 'utf-8'
-                # "ignore": a capped read can end mid-character.
-                text = raw_content.decode(encoding, errors='ignore' if max_chars else 'strict')
-                # Same newline handling text mode had (Windows files use \r\n).
-                text = text.replace('\r\n', '\n').replace('\r', '\n').strip()
+                reader = PdfReader(file)
+                text = ""
+                for page in reader.pages:
+                    page_text = page.extract_text()
+                    if page_text:
+                        text += page_text
+                    if max_chars and len(text) >= max_chars:
+                        break
                 if not text:
-                    logger.info(f"No text found in file: {file_path}")
+                    text = _ocr_pdf(reader, max_chars)
+                if not text:
+                    logger.info(f"No text found in PDF file: {file_path}")
                     return ""
-                return text[:max_chars]
-            except Exception as e:
-                logger.error(f"Error reading text file: {file_path} - {str(e)}")
-                raise ValueError(f"Error reading text file: {file_path}")
-        
-        # Handle unsupported file types
-        else:
-            logger.warning(f"Unsupported file type: {ext}")
-            raise ValueError(f"Unsupported file type: {ext}")
-            
-    except Exception as e:
-        logger.error(f"Unexpected error reading file {file_path}: {str(e)}")
-        raise
+                return _join_spacing_accents(text[:max_chars])
+        except PdfReadError as e:
+            raise ValueError(f"Invalid PDF format: {file_path}") from e
+
+    # docx/pptx/odt/xlsx are zips of XML parts
+    if ext in ZIPPED_XML_FORMATS:
+        try:
+            text = _read_zipped_xml(file_path, *ZIPPED_XML_FORMATS[ext])
+        except (zipfile.BadZipFile, KeyError, ET.ParseError) as e:
+            raise ValueError(f"Invalid {ext} format: {file_path}") from e
+        if not text:
+            logger.info(f"No text found in {ext} file: {file_path}")
+        return text[:max_chars]
+
+    if ext == '.rtf':
+        with open(file_path, 'rb') as file:
+            # RTF is 7-bit ASCII; anything else is escaped inside it.
+            text = _rtf_to_text(file.read().decode('latin-1'))
+        if not text:
+            logger.info(f"No text found in RTF file: {file_path}")
+        return text[:max_chars]
+
+    if ext in TEXT_FILES:
+        with open(file_path, 'rb') as file:
+            # Up to 4 bytes per character in UTF-8.
+            raw_content = file.read(max_chars * 4 if max_chars else -1)
+        # chardet is slow on big inputs; the first 64 KB are plenty.
+        encoding = chardet.detect(raw_content[:65536])['encoding'] or 'utf-8'
+        # "ignore": a capped read can end mid-character.
+        text = raw_content.decode(encoding, errors='ignore' if max_chars else 'strict')
+        # Same newline handling text mode had (Windows files use \r\n).
+        text = text.replace('\r\n', '\n').replace('\r', '\n').strip()
+        if not text:
+            logger.info(f"No text found in file: {file_path}")
+        return text[:max_chars]
+
+    raise ValueError(f"Unsupported file type: {ext}")
+
 
 def create_weighted_text(path, content, path_weight=2):
-        # The name as plain words: "receita_pao-de.queijo.txt" -> "receita pao
-        # de queijo". The extension is file type, not topic, and glued
-        # separators turn a name into one unknown token - for the embedding,
-        # and for YAKE, which used to put "feijoada.txt" into folder names.
-        name = re.sub(r"[\W_]+", " ", os.path.splitext(str(path))[0]).strip() or str(path)
-        # Space-separated: "a.pdfa.pdf" tokenizes as one unknown blob, so the
-        # repetition added noise instead of weight.
-        weighted_path = " ".join([name] * path_weight)
-        if pd.isna(content):
-            return weighted_path
-        return weighted_path + " " + content
+    # The name as plain words: "receita_pao-de.queijo.txt" -> "receita pao
+    # de queijo". The extension is file type, not topic, and glued
+    # separators turn a name into one unknown token - for the embedding,
+    # and for YAKE, which used to put "feijoada.txt" into folder names.
+    name = re.sub(r"[\W_]+", " ", os.path.splitext(str(path))[0]).strip() or str(path)
+    # Space-separated: "a.pdfa.pdf" tokenizes as one unknown blob, so the
+    # repetition added noise instead of weight.
+    weighted_path = " ".join([name] * path_weight)
+    if content is None:
+        return weighted_path
+    return weighted_path + " " + content
 
 # Supported language models (small/lightweight versions for efficiency)
 VOSK_LANGUAGE_MODELS = {
@@ -361,10 +343,10 @@ _vosk_models = {}
 def set_transcription_language(lang_code):
     """
     Set the language for audio transcription.
-    
+
     Args:
         lang_code (str): ISO 639-1 language code (e.g., 'en', 'es', 'fr', 'de', 'zh')
-    
+
     Supported languages: en (English), zh (Chinese), ru (Russian), fr (French),
     de (German), es (Spanish), pt (Portuguese), tr (Turkish), vi (Vietnamese),
     it (Italian), nl (Dutch), uk (Ukrainian), ja (Japanese), hi (Hindi),
@@ -381,15 +363,15 @@ def set_transcription_language(lang_code):
 def _get_vosk_model(lang_code=None):
     """Lazily load the Vosk model for the specified language."""
     global _vosk_models
-    
+
     if not VOSK_AVAILABLE:
         return None
-    
+
     lang = lang_code or _vosk_language
-    
+
     if lang in _vosk_models:
         return _vosk_models[lang]
-    
+
     import urllib.request
 
     model_name = VOSK_LANGUAGE_MODELS.get(lang, VOSK_LANGUAGE_MODELS["en"])
@@ -409,7 +391,7 @@ def _get_vosk_model(lang_code=None):
         except Exception as e:
             logger.error(f"Failed to download Vosk model for '{lang}': {str(e)}")
             return None
-    
+
     logger.info(f"Loading Vosk model for language '{lang}'...")
     vosk.SetLogLevel(-1)  # Suppress Vosk logging
     _vosk_models[lang] = vosk.Model(model_path)
@@ -448,25 +430,25 @@ def _convert_to_wav(input_path):
 def transcribe_audio(file_path, max_duration=60):
     """
     Transcribes audio content using Vosk (free, offline speech recognition).
-    
+
     Args:
         file_path (str): Path to the audio file
         max_duration (int): Maximum duration in seconds to transcribe (default: 60)
-        
+
     Returns:
         str: Transcribed text or None if transcription fails
     """
     if not VOSK_AVAILABLE:
         logger.info("Vosk not available, skipping transcription")
         return None
-    
+
     try:
         model = _get_vosk_model()
         if model is None:
             return None
-        
+
         logger.info(f"Transcribing audio file: {file_path}")
-        
+
         # Convert to WAV if needed
         _, ext = os.path.splitext(file_path)
         if ext.lower() != ".wav":
@@ -477,10 +459,10 @@ def transcribe_audio(file_path, max_duration=60):
         else:
             wav_path = file_path
             temp_file = False
-        
+
         try:
             wf = wave.open(wav_path, "rb")
-            
+
             # Verify audio format
             if wf.getnchannels() != 1 or wf.getsampwidth() != 2:
                 logger.warning("Audio file must be mono 16-bit, attempting conversion...")
@@ -490,51 +472,51 @@ def transcribe_audio(file_path, max_duration=60):
                     return None
                 temp_file = True
                 wf = wave.open(wav_path, "rb")
-            
+
             rec = vosk.KaldiRecognizer(model, wf.getframerate())
             rec.SetWords(True)
-            
+
             results = []
             frames_read = 0
             max_frames = max_duration * wf.getframerate()
-            
+
             while True:
                 data = wf.readframes(4000)
                 if len(data) == 0:
                     break
-                
+
                 frames_read += 4000
                 if frames_read > max_frames:
                     break
-                
+
                 if rec.AcceptWaveform(data):
                     result = json.loads(rec.Result())
                     if result.get("text"):
                         results.append(result["text"])
-            
+
             # Get final result
             final_result = json.loads(rec.FinalResult())
             if final_result.get("text"):
                 results.append(final_result["text"])
-            
+
             wf.close()
-            
+
             text = " ".join(results).strip()
-            
+
             if text:
                 # Limit the transcription length
                 max_chars = 2000
                 if len(text) > max_chars:
                     text = text[:max_chars] + "..."
                 return text
-            
+
             logger.info(f"No speech detected in audio file: {file_path}")
             return None
-            
+
         finally:
             if temp_file and wav_path and os.path.exists(wav_path):
                 os.remove(wav_path)
-        
+
     except Exception as e:
         logger.warning(f"Error transcribing audio file {file_path}: {str(e)}")
         return None
@@ -542,10 +524,10 @@ def transcribe_audio(file_path, max_duration=60):
 def read_audio_metadata(file_path):
     """
     Extracts metadata and transcribes content from audio files for clustering purposes.
-    
+
     Args:
         file_path (str): Path to the audio file
-        
+
     Returns:
         str: Combined metadata and transcription, or None if extraction fails
     """
@@ -554,16 +536,16 @@ def read_audio_metadata(file_path):
             raise FileNotFoundError(f"File not found: {file_path}")
         if not os.access(file_path, os.R_OK):
             raise PermissionError(f"Permission denied for file: {file_path}")
-        
+
         _, ext = os.path.splitext(file_path)
         ext = ext.lower()
-        
+
         if ext not in audio_extensions:
             logger.warning(f"Unsupported audio file type: {ext}")
             return None
-        
+
         content_parts = []
-        
+
         # Extract metadata using TinyTag
         if TINYTAG_AVAILABLE:
             try:
@@ -579,23 +561,23 @@ def read_audio_metadata(file_path):
                     metadata_parts.append(tag.genre)
                 if tag.composer:
                     metadata_parts.append(tag.composer)
-                
+
                 if metadata_parts:
                     content_parts.append(" ".join(metadata_parts))
             except Exception as e:
                 logger.warning(f"Error extracting metadata from {file_path}: {str(e)}")
-        
+
         # Transcribe audio content using Vosk
         transcription = transcribe_audio(file_path)
         if transcription:
             content_parts.append(transcription)
-        
+
         if content_parts:
             return " ".join(content_parts)
-        
+
         logger.info(f"No content extracted from audio file: {file_path}")
         return None
-        
+
     except Exception as e:
         logger.warning(f"Error reading audio file {file_path}: {str(e)}")
         return None

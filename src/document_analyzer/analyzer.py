@@ -2,12 +2,10 @@ import os
 # Before .embed pulls in huggingface_hub, which reads this at import.
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
-import pandas as pd
 from sklearn.metrics import davies_bouldin_score, silhouette_samples, silhouette_score
 import yake
 from sklearn.cluster import KMeans
 from scipy.optimize import linear_sum_assignment  # scipy comes with scikit-learn
-import shutil
 import json
 import fnmatch
 import hashlib
@@ -17,12 +15,13 @@ import time
 import unicodedata
 import urllib.request
 from collections import Counter
-from datetime import datetime
 import numpy as np
 import logging
 
 from .embed import Embedder
-from .utils import TESSERACT, create_weighted_text, ocr_image, read_file, read_audio_metadata, sensitive_kinds, set_transcription_language
+from .organize import ORGANIZED_MARKER
+from .utils import (AUDIO_FILES, IMAGE_FILES, READABLE_FILES, TESSERACT, create_weighted_text, ocr_image, read_audio_metadata,
+                    read_file, sensitive_kinds, set_transcription_language)
 
 logger = logging.getLogger(__name__)
 
@@ -39,21 +38,6 @@ EMBEDDING_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 # tasks like clustering.
 EMBEDDING_PREFIX = "query: "
 
-readable_files = [".pdf", ".txt", ".md", ".csv", ".xml", ".rtf", ".docx", ".pptx", ".odt", ".xlsx"]
-audio_files = [".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a", ".aiff", ".opus"]
-# Read by OCR when the tesseract binary is installed; by name otherwise.
-image_files = [".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"]
-
-# Dropped into every cluster folder organize_files creates, so a later run
-# recognizes and skips its own output instead of re-clustering it.
-ORGANIZED_MARKER = ".file_organizer_created"
-MANIFEST_PREFIX = ".file_organizer_manifest_"
-# One JSON line per organize run, for --history (manifests live next to
-# the files they moved, so there is otherwise no single place to list them).
-HISTORY_PATH = os.path.join(
-    os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state"),
-    "file-organizer", "history.jsonl",
-)
 # Embeddings of documents already seen, so a re-run (or --into over a big
 # archive) only encodes what changed. Vectors are derived from content, so
 # the file is private to the user and rows unseen for a while are dropped.
@@ -75,17 +59,6 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 # cost: on ~2000 files, reading everything took 181 s of a 411 s run.
 READ_CHARS = 5000
 
-
-def _elbow_k(K, distortions):
-    """k at the inertia curve's sharpest bend (max 2nd difference), or None.
-
-    np.diff(d, 2)[i] is centred on d[i + 1], hence the +1. Needs at least 3
-    points (i.e. at least 5 documents) to have a 2nd difference at all.
-    """
-    second_derivative = np.diff(distortions, 2)
-    if len(second_derivative) == 0:
-        return None
-    return K[int(np.argmax(second_derivative)) + 1]
 
 # Languages --lang auto chooses among (YAKE ships stopwords for 34; these
 # are the common ones, which keeps close pairs like pt/gl or no/da out).
@@ -156,6 +129,18 @@ def _center_by_language(embeddings, languages):
         centered[mask] -= centered[mask].mean(axis=0)
     norms = np.linalg.norm(centered, axis=1, keepdims=True)
     return centered / np.maximum(norms, 1e-12)
+
+
+def _elbow_k(K, distortions):
+    """k at the inertia curve's sharpest bend (max 2nd difference), or None.
+
+    np.diff(d, 2)[i] is centred on d[i + 1], hence the +1. Needs at least 3
+    points (i.e. at least 5 documents) to have a 2nd difference at all.
+    """
+    second_derivative = np.diff(distortions, 2)
+    if len(second_derivative) == 0:
+        return None
+    return K[int(np.argmax(second_derivative)) + 1]
 
 
 def _misc_labels(embeddings, labels, centers, z, min_files=2):
@@ -240,7 +225,7 @@ def _is_noise_entry(name, skip_noise, exclude_patterns):
     return any(fnmatch.fnmatch(name, pattern) for pattern in exclude_patterns)
 
 
-def _read_content(full_path, db=None):
+def read_content(full_path, db=None):
     """A file's text for embedding, or None (not a readable type, or failed
     to read - such a file is still clustered by its name).
 
@@ -251,7 +236,7 @@ def _read_content(full_path, db=None):
     A change to what the readers return needs a new version in _text_key.
     """
     ext = os.path.splitext(full_path)[1].lower()
-    key = _text_key(full_path) if db is not None and (ext == ".pdf" or ext in image_files) else None
+    key = _text_key(full_path) if db is not None and (ext == ".pdf" or ext in IMAGE_FILES) else None
     if key:
         try:
             row = db.execute("SELECT text FROM texts WHERE key = ?", (key,)).fetchone()
@@ -261,11 +246,11 @@ def _read_content(full_path, db=None):
         except sqlite3.Error as e:
             logger.debug(f"Text cache unreadable, reading {full_path}: {e}")
     try:
-        if ext in readable_files:
+        if ext in READABLE_FILES:
             text = read_file(full_path, max_chars=READ_CHARS)
-        elif ext in audio_files:
+        elif ext in AUDIO_FILES:
             text = read_audio_metadata(full_path)
-        elif ext in image_files:
+        elif ext in IMAGE_FILES:
             text = ocr_image(full_path)
         else:
             return None
@@ -422,9 +407,9 @@ def _load_model():
 
 
 class DocumentAnalyzer:
-
-    #Main class for analyzing and organizing documents using AI-powered clustering.
-    #Uses sentence embeddings for content similarity analysis and YAKE for keyword extraction.
+    """Groups the documents of a directory by content: embeddings, KMeans,
+    YAKE folder names. analyze_directory proposes the folders;
+    organize.organize_files moves the files."""
 
     def __init__(self, path_weight=2, max_clusters=10, yake_ngram=2, yake_top=5, skip_noise=True, exclude_patterns=None, lang="auto", misc_threshold=2.0, use_cache=True, depth=1, llm_names=None, min_files=2, spaced_names=False):
         if max_clusters < 3:
@@ -498,156 +483,147 @@ class DocumentAnalyzer:
         if n_folders is not None and n_folders < 1:
             raise ValueError("The number of folders must be at least 1")
 
+        for folder in (path, into) if into else (path,):
+            if not os.path.exists(folder):
+                raise FileNotFoundError(f"Directory not found: {folder}")
+            if not os.path.isdir(folder):
+                raise ValueError(f"Path is not a directory: {folder}")
+            if not os.access(folder, os.R_OK):
+                raise PermissionError(f"Permission denied for directory: {folder}")
+
+        # Per-stage timings go to the INFO log, to see where time goes on
+        # big folders.
+        started = time.perf_counter()
+        self._text_db = _open_cache() if self.use_cache else None
         try:
-            # Verify directory exists and is accessible
-            for folder in (path, into) if into else (path,):
-                if not os.path.exists(folder):
-                    raise FileNotFoundError(f"Directory not found: {folder}")
-                if not os.path.isdir(folder):
-                    raise ValueError(f"Path is not a directory: {folder}")
-                if not os.access(folder, os.R_OK):
-                    raise PermissionError(f"Permission denied for directory: {folder}")
-
-            files_data = []
-            # Per-stage timings go to the INFO log, to see where time goes on
-            # big folders.
-            started = time.perf_counter()
-
-            self._text_db = _open_cache() if self.use_cache else None
             archive = self._scan_archive(into) if into else []
             # The --into folders are destinations, not documents: never
             # cluster them (or `into` itself, if it sits inside `path`).
             destinations = {os.path.realpath(os.path.join(into, folder)) for folder, _ in archive} | {os.path.realpath(into)} if into else set()
-
-            with os.scandir(path) as dir_iter:
-                for entry in dir_iter:
-                    if _is_noise_entry(entry.name, self.skip_noise, self.exclude_patterns):
-                        continue
-                    try:
-                        if entry.is_file():
-                            file_data = {"Path": entry.name, "Content": _read_content(entry.path, self._text_db)}
-                        else:
-                            if entry.is_symlink():
-                                logger.info(f"Skipping symlinked directory: {entry.name}")
-                                continue
-                            if os.path.realpath(entry.path) in destinations:
-                                continue
-                            if os.path.exists(os.path.join(entry.path, ORGANIZED_MARKER)):
-                                logger.info(f"Skipping previously organized folder: {entry.name}")
-                                continue
-                            file_data = self._analyze_folder(entry)
-
-                        files_data.append(file_data)
-                        if len(files_data) % 100 == 0:  # progress for the app on big folders
-                            logger.info(f"Read {len(files_data)} entries...")
-
-                    except Exception as e:
-                        logger.error(f"Error processing entry {entry.name}: {str(e)}")
-                        continue
+            files_data = self._scan_directory(path, destinations)
+        finally:
             _close_text_cache(self._text_db)
             self._text_db = None
 
-            if not files_data:
-                raise ValueError("No valid files found in directory")
-            
-            df = pd.DataFrame(files_data)
-            if df.empty:
-                raise ValueError("No data to process")
-            
-            df["Text"] = df.apply(
-                lambda row: create_weighted_text(
-                    row["Path"],
-                    row["Content"],
-                    path_weight=self.path_weight
-                ),
-                axis=1
-            )
+        if not files_data:
+            raise ValueError("No valid files found in directory")
 
-            no_text = sum(1 for d in files_data if d["Path"].lower().endswith(".pdf") and d["Content"] == "")
-            if no_text:
-                logger.info(f"{no_text} PDF(s) have no text layer (scans?), so only their names count"
-                            + ("" if TESSERACT else " - install tesseract to OCR them"))
+        # Object arrays, so boolean masks pick files (np.array would pad every text to the longest).
+        paths = np.array([d["Path"] for d in files_data], dtype=object)
+        contents = [d["Content"] for d in files_data]
+        texts = np.array([create_weighted_text(p, c, path_weight=self.path_weight)
+                          for p, c in zip(paths, contents)], dtype=object)
 
-            # Generate embeddings for clustering. Archive files (--into) are
-            # embedded and language-centred together with the new ones, so
-            # both live in the same space.
-            texts = df["Text"].tolist() + [text for _, text in archive]
-            logger.info(f"Read {len(texts)} entries in {time.perf_counter() - started:.1f}s; generating embeddings...")
+        no_text = sum(1 for d in files_data if d["Path"].lower().endswith(".pdf") and d["Content"] == "")
+        if no_text:
+            logger.info(f"{no_text} PDF(s) have no text layer (scans?), so only their names count"
+                        + ("" if TESSERACT else " - install tesseract to OCR them"))
+
+        # Generate embeddings for clustering. Archive files (--into) are
+        # embedded and language-centred together with the new ones, so
+        # both live in the same space.
+        all_texts = texts.tolist() + [text for _, text in archive]
+        logger.info(f"Read {len(all_texts)} entries in {time.perf_counter() - started:.1f}s; generating embeddings...")
+        started = time.perf_counter()
+        embeddings = self._embed(all_texts)
+
+        languages = _detect_languages(all_texts, self.stopword_sets)
+        counts = Counter(lang or "none" for lang in languages.tolist())
+        logger.info(f"Detected languages: {dict(counts)}")
+        raw = embeddings[:len(paths)]  # folder names (a list in `folders`) are matched against these
+        embeddings = _center_by_language(embeddings, languages)
+        if self.auto_lang:
+            found = [lang for lang in self.stopword_sets if lang in set(languages)]
+            self.kw_extractor = self._keyword_extractor(found or ["en"])
+        embeddings, archive_embeddings = embeddings[:len(paths)], embeddings[len(paths):]
+        logger.info(f"Embedded in {time.perf_counter() - started:.1f}s; determining the number of clusters...")
+
+        folders, centroids = {}, {}
+        fits = [None] * len(paths)
+        if archive:
+            fits, centroids = _assign_to_folders(embeddings, archive_embeddings, [f for f, _ in archive], self.misc_threshold)
+            for file, folder in zip(paths, fits):
+                if folder:
+                    folders.setdefault(folder, []).append(file)
+            logger.info(f"{sum(map(bool, fits))} of {len(paths)} entries fit an existing folder in {into}")
+        elif into:
+            logger.warning(f"{into} has no subfolders with files; clustering everything into new folders")
+
+        rest = np.array([folder is None for folder in fits])
+        self.k_scores = None
+        if rest.any() and names:
+            # Exactly len(names) clusters, each named by the name nearest its
+            # (uncentred: a bare name has no language group to be centred
+            # with) centre, one name per cluster. On the demo's 8 topics:
+            # ARI 0.89 with Portuguese names and with English ones. Sending
+            # each document to its nearest name instead: 1.00 in English but
+            # 0.75 in Portuguese - uncentred vectors still carry the language.
+            labels = self._cluster(embeddings[rest], len(names))
+            groups = np.unique(labels)
+            centres = np.array([raw[rest][labels == group].mean(axis=0) for group in groups])
+            rows, cols = linear_sum_assignment(-(centres @ self._embed(names).T))
+            files = paths[rest]
+            for row, col in zip(rows, cols):
+                folders.setdefault(names[col], []).extend(files[labels == groups[row]].tolist())
+        elif rest.any():
+            # A couple of strays don't deserve a new folder next to the user's own.
+            labels = np.full(rest.sum(), -1) if archive and rest.sum() < 3 else self._cluster(embeddings[rest], n_folders)
+            k_scores = self.k_scores  # sub-clustering (depth > 1) overwrites it
             started = time.perf_counter()
-            embeddings = self._embed(texts)
+            new = self._organize_clusters(paths[rest], texts[rest], labels, embeddings[rest], self.depth)
+            for folder, files in new.items():
+                # Only folders named here: --into's are the user's own.
+                folders.setdefault(folder.replace("_", " ") if self.spaced_names else folder, []).extend(files)
+            self.k_scores = k_scores
+            logger.info(f"Named folders in {time.perf_counter() - started:.1f}s")
+        folders = _keep_stems_together(folders)
 
-            languages = _detect_languages(texts, self.stopword_sets)
-            counts = Counter(lang or "none" for lang in languages.tolist())
-            logger.info(f"Detected languages: {dict(counts)}")
-            raw = embeddings[:len(df)]  # folder names (a list in `folders`) are matched against these
-            embeddings = _center_by_language(embeddings, languages)
-            if self.auto_lang:
-                found = [lang for lang in self.stopword_sets if lang in set(languages)]
-                self.kw_extractor = self._keyword_extractor(found or ["en"])
-            embeddings, archive_embeddings = embeddings[:len(df)], embeddings[len(df):]
-            logger.info(f"Embedded in {time.perf_counter() - started:.1f}s; determining the number of clusters...")
+        sensitive = {}
+        for file, content in zip(paths, contents):
+            kinds = sensitive_kinds(content) if content else set()
+            if kinds:
+                sensitive[file] = sorted(kinds)
+        if sensitive:
+            logger.warning(f"{len(sensitive)} file(s) contain a CPF or card number")
 
-            folders, centroids = {}, {}
-            fits = [None] * len(df)
-            if archive:
-                fits, centroids = _assign_to_folders(embeddings, archive_embeddings, [f for f, _ in archive], self.misc_threshold)
-                for file, folder in zip(df["Path"], fits):
-                    if folder:
-                        folders.setdefault(folder, []).append(file)
-                logger.info(f"{sum(map(bool, fits))} of {len(df)} entries fit an existing folder in {into}")
-            elif into:
-                logger.warning(f"{into} has no subfolders with files; clustering everything into new folders")
+        self.last_run = {
+            "paths": paths.tolist(),
+            "texts": texts.tolist(),  # for split_folder's names
+            "embeddings": embeddings,
+            "k_scores": self.k_scores,
+            "scores": _file_scores(paths.tolist(), embeddings, folders, centroids),
+            "sensitive": sensitive,
+        }
+        return folders
 
-            rest = np.array([folder is None for folder in fits])
-            self.k_scores = None
-            if rest.any() and names:
-                # Exactly len(names) clusters, each named by the name nearest its
-                # (uncentred: a bare name has no language group to be centred
-                # with) centre, one name per cluster. On the demo's 8 topics:
-                # ARI 0.89 with Portuguese names and with English ones. Sending
-                # each document to its nearest name instead: 1.00 in English but
-                # 0.75 in Portuguese - uncentred vectors still carry the language.
-                labels = self._cluster(embeddings[rest], len(names))
-                groups = np.unique(labels)
-                centres = np.array([raw[rest][labels == group].mean(axis=0) for group in groups])
-                rows, cols = linear_sum_assignment(-(centres @ self._embed(names).T))
-                files = df["Path"][rest].to_numpy()
-                for row, col in zip(rows, cols):
-                    folders.setdefault(names[col], []).extend(files[labels == groups[row]].tolist())
-            elif rest.any():
-                # A couple of strays don't deserve a new folder next to the user's own.
-                labels = np.full(rest.sum(), -1) if archive and rest.sum() < 3 else self._cluster(embeddings[rest], n_folders)
-                k_scores = self.k_scores  # sub-clustering (depth > 1) overwrites it
-                started = time.perf_counter()
-                new = self._organize_clusters(df[rest].assign(Cluster=labels), embeddings[rest], self.depth)
-                for folder, files in new.items():
-                    # Only folders named here: --into's are the user's own.
-                    folders.setdefault(folder.replace("_", " ") if self.spaced_names else folder, []).extend(files)
-                self.k_scores = k_scores
-                logger.info(f"Named folders in {time.perf_counter() - started:.1f}s")
-            folders = _keep_stems_together(folders)
-
-            sensitive = {}
-            for file, content in zip(df["Path"], df["Content"]):
-                kinds = sensitive_kinds(content) if content else set()
-                if kinds:
-                    sensitive[file] = sorted(kinds)
-            if sensitive:
-                logger.warning(f"{len(sensitive)} file(s) contain a CPF or card number")
-
-            self.last_run = {
-                "paths": df["Path"].tolist(),
-                "texts": df["Text"].tolist(),  # for split_folder's names
-                "embeddings": embeddings,
-                "k_scores": self.k_scores,
-                "scores": _file_scores(df["Path"].tolist(), embeddings, folders, centroids),
-                "sensitive": sensitive,
-            }
-            return folders
-
-        except Exception as e:
-            logger.error(f"Analysis failed: {str(e)}")
-            raise
+    def _scan_directory(self, path, destinations):
+        """[{"Path": name, "Content": text or None}] per top-level entry of
+        path; a subfolder is one entry (see _analyze_folder). Skips noise,
+        symlinked folders, `destinations` and folders a previous run created."""
+        files_data = []
+        with os.scandir(path) as dir_iter:
+            for entry in dir_iter:
+                if _is_noise_entry(entry.name, self.skip_noise, self.exclude_patterns):
+                    continue
+                try:
+                    if entry.is_file():
+                        file_data = {"Path": entry.name, "Content": read_content(entry.path, self._text_db)}
+                    else:
+                        if entry.is_symlink():
+                            logger.info(f"Skipping symlinked directory: {entry.name}")
+                            continue
+                        if os.path.realpath(entry.path) in destinations:
+                            continue
+                        if os.path.exists(os.path.join(entry.path, ORGANIZED_MARKER)):
+                            logger.info(f"Skipping previously organized folder: {entry.name}")
+                            continue
+                        file_data = self._analyze_folder(entry)
+                    files_data.append(file_data)
+                    if len(files_data) % 100 == 0:  # progress for the app on big folders
+                        logger.info(f"Read {len(files_data)} entries...")
+                except Exception as e:
+                    logger.error(f"Error processing entry {entry.name}: {str(e)}")
+        return files_data
 
     def _scan_archive(self, into):
         """[(folder, text)] for every file under each top-level subfolder of
@@ -666,7 +642,7 @@ class DocumentAnalyzer:
                 for name in files:
                     if name == ORGANIZED_MARKER or _is_noise_entry(name, self.skip_noise, self.exclude_patterns):
                         continue
-                    content = _read_content(os.path.join(root, name), self._text_db)
+                    content = read_content(os.path.join(root, name), self._text_db)
                     docs.append((folder.name, create_weighted_text(name, content, path_weight=self.path_weight)))
         return docs
 
@@ -698,7 +674,7 @@ class DocumentAnalyzer:
             try:
                 encoded = self.model.encode([texts[i] for i in missing])
             except Exception as e:
-                raise RuntimeError(f"Failed to generate embeddings: {str(e)}")
+                raise RuntimeError(f"Failed to generate embeddings: {e}") from e
             for i, vector in zip(missing, encoded):
                 vectors[keys[i]] = np.asarray(vector, dtype=np.float32)
 
@@ -727,14 +703,14 @@ class DocumentAnalyzer:
             try:
                 k = self._find_optimal_clusters(embeddings, max_k=self.max_clusters)
             except Exception as e:
-                raise RuntimeError(f"Failed to find optimal clusters: {str(e)}")
+                raise RuntimeError(f"Failed to find optimal clusters: {e}") from e
             logger.info(f"Picked k={k} in {time.perf_counter() - started:.1f}s")
 
         try:
             kmeans = KMeans(n_clusters=k, random_state=42, n_init=10)
             labels = kmeans.fit_predict(embeddings)
         except Exception as e:
-            raise RuntimeError(f"Clustering failed: {str(e)}")
+            raise RuntimeError(f"Clustering failed: {e}") from e
 
         if self.misc_threshold and not fixed:
             labels = _misc_labels(embeddings, labels, kmeans.cluster_centers_, self.misc_threshold, self.min_files)
@@ -749,17 +725,17 @@ class DocumentAnalyzer:
         index = {path: i for i, path in enumerate(self.last_run["paths"])}
         rows = [index[file] for file in files]
         embeddings = self.last_run["embeddings"][rows]
-        df = pd.DataFrame({"Path": files, "Text": [self.last_run["texts"][i] for i in rows]})
-        split = self._organize_clusters(df.assign(Cluster=self._cluster(embeddings)), embeddings, 1, name)
+        texts = [self.last_run["texts"][i] for i in rows]
+        split = self._organize_clusters(files, texts, self._cluster(embeddings), embeddings, 1, name)
         if self.spaced_names:  # the children only: `name` is whatever the user typed
             split = {name + folder[len(name):].replace("_", " "): members for folder, members in split.items()}
         return split, _file_scores(files, embeddings, split)
 
     def _analyze_folder(self, folder_path):
-
+        """A subfolder as one document: its files' names and text, recursively."""
         file_data = {
             "Path": os.path.basename(folder_path),
-            "Content": "" 
+            "Content": ""
         }
 
         for entry in os.scandir(folder_path):
@@ -774,7 +750,7 @@ class DocumentAnalyzer:
                 # Once the folder has enough text for the embedding, the rest
                 # of its files only contribute their names.
                 full = len(file_data["Content"]) >= READ_CHARS
-                file_data["Content"] += entry.name + ((None if full else _read_content(full_path, self._text_db)) or "")
+                file_data["Content"] += entry.name + ((None if full else read_content(full_path, self._text_db)) or "")
 
             else:
                 if entry.is_symlink():
@@ -785,7 +761,7 @@ class DocumentAnalyzer:
                 file_data["Content"] += subfolder_data["Content"]
 
         return file_data
-    
+
     def _find_optimal_clusters(self, embeddings, max_k=10):
         self.k_scores = None
         # Fewer than 3 documents can't be meaningfully split into 2+ clusters.
@@ -795,10 +771,8 @@ class DocumentAnalyzer:
         distortions = []
         silhouette_scores = []
         davies_bouldin_scores = []
-        # Upper bound is inclusive of max_k (previously excluded it, so
-        # --max-clusters never actually tested its own value). Still capped
-        # at len(embeddings) - 1: silhouette_score requires strictly fewer
-        # clusters than samples, so k == n would crash mid-loop.
+        # Up to max_k inclusive, capped at len(embeddings) - 1: silhouette_score
+        # needs fewer clusters than samples (k == n would crash mid-loop).
         K = range(2, min(max_k, len(embeddings) - 1) + 1)
 
         # Calculate multiple metrics
@@ -843,9 +817,9 @@ class DocumentAnalyzer:
             "chosen": k_optimal,
         }
         return k_optimal
-    
-    def _organize_clusters(self, df, embeddings=None, depth=1, parent=""):
-        """{folder: [files]} from df's Cluster labels (-1 = Misc).
+
+    def _organize_clusters(self, paths, texts, labels, embeddings=None, depth=1, parent=""):
+        """{folder: [files]} from each file's cluster label (-1 = Misc).
 
         With depth > 1 (and the embeddings), a cluster of SPLIT_MIN+ files is
         clustered again into "Parent/Child" folders; a file the lower level
@@ -853,206 +827,49 @@ class DocumentAnalyzer:
         """
         folder_structure = {}
         taken = set(re.split(r"[_/\s]+", parent.lower())) if parent else set()  # \s: names typed in the UI
-        labels = df["Cluster"].to_numpy()
+        paths, texts, labels = np.asarray(paths, dtype=object), np.asarray(texts, dtype=object), np.asarray(labels)
 
-        for cluster in pd.unique(labels):
+        for cluster in dict.fromkeys(labels.tolist()):  # in order of first appearance
             mask = labels == cluster
-            cluster_files = df[mask]
             cluster_embeddings = None if embeddings is None else embeddings[mask]
             if cluster == -1:
                 # Outliers have nothing in common to extract keywords from.
                 name = parent or MISC_FOLDER
             else:
-                name = self._cluster_name(cluster_files, cluster_embeddings, taken) or f"Cluster_{cluster}"
+                name = self._cluster_name(paths[mask].tolist(), texts[mask].tolist(), cluster_embeddings, taken) or f"Cluster_{cluster}"
                 name = f"{parent}/{name}" if parent else name
                 if depth > 1 and cluster_embeddings is not None and mask.sum() >= SPLIT_MIN:
-                    sub = cluster_files.assign(Cluster=self._cluster(cluster_embeddings))
-                    for folder, files in self._organize_clusters(sub, cluster_embeddings, depth - 1, name).items():
+                    sub = self._organize_clusters(paths[mask], texts[mask], self._cluster(cluster_embeddings),
+                                                  cluster_embeddings, depth - 1, name)
+                    for folder, files in sub.items():
                         folder_structure.setdefault(folder, []).extend(files)
                     continue
             # Different clusters can extract the same top keywords; merge into
             # the existing folder instead of overwriting it and losing files.
-            folder_structure.setdefault(name, []).extend(cluster_files["Path"].tolist())
+            folder_structure.setdefault(name, []).extend(paths[mask].tolist())
 
         return folder_structure
 
-    def _cluster_name(self, cluster_files, embeddings, taken):
+    def _cluster_name(self, files, texts, embeddings, taken):
         """YAKE's name for a cluster, or a local LLM's (--llm-names) given
         YAKE's keywords and the files nearest the cluster's centre."""
-        keywords = self._extract_keywords(cluster_files["Text"].tolist())
+        keywords = self._extract_keywords(texts)
         # No fallback to the unfiltered name: on 2,000 license texts that
         # produced "Public_license_general/Public_license_general".
         name = _folder_name(keywords, taken)
         if self.llm_names and keywords:
-            files = cluster_files["Path"].tolist()
             if embeddings is not None:
                 order = np.argsort(-(embeddings @ embeddings.mean(axis=0)))
                 files = [files[i] for i in order]
             name = _llm_folder_name(self.llm_names, keywords, files[:5]) or name
         return name
-    
+
     def _keyword_extractor(self, langs):
         return yake.KeywordExtractor(
             lan=langs[0], n=self.yake_ngram, top=self.yake_top, stopwords=_stopwords(langs)
         )
 
     def _extract_keywords(self, text_list):
-
         full_text = " ".join(text_list)
         keywords = self.kw_extractor.extract_keywords(full_text)
         return [kw[0] for kw in keywords]
-    
-    # Static: applying a plan (--apply, the UI) needs no model loaded.
-    @staticmethod
-    def organize_files(folder_structure, source_dir, target_dir=None, copy=False):
-            target_dir = target_dir or source_dir
-
-            logger.info(f"Creating directories in: {target_dir}")
-            os.makedirs(target_dir, exist_ok=True)
-            for folder_name in folder_structure.keys():
-                # Level by level, for "Parent/Child" folders. Only a folder
-                # created here gets the marker (so a later run on the same
-                # directory skips it): with --into the destinations are the
-                # user's own folders, which a later run must still see.
-                folder_path = target_dir
-                for part in folder_name.split("/"):
-                    folder_path = os.path.join(folder_path, part)
-                    if not os.path.isdir(folder_path):
-                        os.mkdir(folder_path)
-                        with open(os.path.join(folder_path, ORGANIZED_MARKER), "w"):
-                            pass
-
-            # Move files to their respective folders
-            manifest = []
-            for folder_name, files in folder_structure.items():
-                target_folder = os.path.join(target_dir, folder_name)
-                for file in files:
-                    source_path = os.path.join(source_dir, file)
-
-                    if not os.path.exists(source_path):
-                        continue
-
-                    destination_path = os.path.join(target_folder, file)
-                    # shutil.move -> os.rename on POSIX silently clobbers an
-                    # existing destination with no error, so check first
-                    # instead of relying on FileExistsError (Windows-only).
-                    if os.path.exists(destination_path):
-                        logger.warning(f"'{file}' already exists in {target_folder}, skipping to avoid overwriting it.")
-                        continue
-
-                    try:
-                        if not copy:
-                            shutil.move(source_path, destination_path)
-                            manifest.append({"source": source_path, "destination": destination_path})
-                        else:
-                            # Documents can be whole subfolders, not just files.
-                            if os.path.isdir(source_path):
-                                shutil.copytree(source_path, destination_path, symlinks=True)
-                            else:
-                                shutil.copy2(source_path, destination_path)
-                            manifest.append({"source": source_path, "destination": destination_path, "copy": True})
-                    except Exception as e:
-                        logger.error(f"Error while {'copying' if copy else 'moving'} {file}: {str(e)}")
-
-            if not manifest:
-                return None
-
-            manifest_path = os.path.join(target_dir, f"{MANIFEST_PREFIX}{datetime.now():%Y%m%d-%H%M%S}.json")
-            with open(manifest_path, "w") as f:
-                json.dump(manifest, f, indent=2)
-            print(f"\nManifest written to {manifest_path}")
-            print(f"Undo with: organize-files --undo {manifest_path}")
-            _record_history({
-                "time": datetime.now().isoformat(timespec="seconds"),
-                "source_dir": os.path.abspath(source_dir),
-                "target_dir": os.path.abspath(target_dir),
-                "manifest": os.path.abspath(manifest_path),
-                "files": len(manifest),
-                "copy": copy,
-            })
-
-            return manifest_path
-
-
-organize_files = DocumentAnalyzer.organize_files
-
-
-def _record_history(entry):
-    # A convenience log: failing to write it must never fail the run.
-    try:
-        os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
-        with open(HISTORY_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
-    except OSError as e:
-        logger.warning(f"Could not record this run in {HISTORY_PATH}: {e}")
-
-
-def read_history():
-    """Past organize runs, newest first (malformed lines skipped)."""
-    if not os.path.exists(HISTORY_PATH):
-        return []
-    entries = []
-    with open(HISTORY_PATH, encoding="utf-8") as f:
-        for line in f:
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-    return entries[::-1]
-
-
-def undo_organize(manifest_path):
-    """Reverses a previous organize_files run using its manifest JSON.
-
-    Moved entries go back to their source. Copied entries are deleted, but
-    only while the original still exists - never the last copy. Afterwards,
-    cluster folders holding nothing but the marker are removed, and so is the
-    manifest itself if every entry was undone (kept otherwise, for a retry).
-    """
-    with open(manifest_path) as f:
-        manifest = json.load(f)
-
-    skipped = 0
-    for entry in manifest:
-        source, destination = entry["source"], entry["destination"]
-
-        if not os.path.exists(destination):
-            logger.warning(f"'{destination}' not found, skipping.")
-            skipped += 1
-            continue
-
-        if entry.get("copy"):
-            if not os.path.exists(source):
-                logger.warning(f"Original '{source}' is gone, keeping its copy '{destination}'.")
-                skipped += 1
-                continue
-            if os.path.isdir(destination) and not os.path.islink(destination):
-                shutil.rmtree(destination)
-            else:
-                os.remove(destination)
-            logger.info(f"Removed copy: {destination}")
-            continue
-
-        if os.path.exists(source):
-            logger.warning(f"'{source}' already exists, skipping restore of '{destination}'.")
-            skipped += 1
-            continue
-
-        os.makedirs(os.path.dirname(source) or ".", exist_ok=True)
-        shutil.move(destination, source)
-        logger.info(f"Restored: {destination} -> {source}")
-
-    # Walk up from each destination folder, so a "Parent/Child" tree goes
-    # once its last child does. Stops at the first folder holding anything
-    # else - a folder the tool didn't create has no marker, so it never goes.
-    for folder in {os.path.dirname(entry["destination"]) for entry in manifest}:
-        while os.path.isdir(folder) and os.listdir(folder) == [ORGANIZED_MARKER]:
-            os.remove(os.path.join(folder, ORGANIZED_MARKER))
-            os.rmdir(folder)
-            folder = os.path.dirname(folder)
-
-    if skipped:
-        print(f"Undo finished with {skipped} entr{'y' if skipped == 1 else 'ies'} skipped; manifest kept at {manifest_path}")
-    else:
-        os.remove(manifest_path)
-        print(f"Undo complete: {len(manifest)} entr{'y' if len(manifest) == 1 else 'ies'} reverted.")

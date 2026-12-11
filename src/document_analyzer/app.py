@@ -18,7 +18,8 @@ import tkinter.font as tkfont
 from statistics import fmean, pstdev
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .analyzer import MISC_FOLDER, _read_content, organize_files, read_history, undo_organize
+from .analyzer import MISC_FOLDER, read_content
+from .organize import organize_files, read_history, undo_organize
 from .plan import parse_folders, validate_folders
 
 logger = logging.getLogger(__name__)
@@ -1040,7 +1041,7 @@ class App(tk.Tk):
     def _preview(self, file):
         if file not in self.previews:
             # ponytail: read on the Tk thread; at most READ_CHARS of a file, quick enough.
-            content = _read_content(os.path.join(self.plan["source"], file))
+            content = read_content(os.path.join(self.plan["source"], file))
             self.previews[file] = (content or "")[:600] or t("(no text: grouped by its name only)")
         return self.previews[file]
 

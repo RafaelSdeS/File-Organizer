@@ -12,13 +12,12 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
-from typing import Dict, List, Optional
-import pandas as pd
 import numpy as np
 import io
 import json
-from src.document_analyzer.analyzer import DocumentAnalyzer, read_history, undo_organize, _center_by_language, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, _read_content, _stopwords, ORGANIZED_MARKER, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
-from src.document_analyzer.utils import read_file, create_weighted_text
+from src.document_analyzer.analyzer import DocumentAnalyzer, _center_by_language, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, read_content, _stopwords, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
+from src.document_analyzer.organize import ORGANIZED_MARKER, organize_files, read_history, undo_organize
+from src.document_analyzer.utils import create_weighted_text
 
 class TestDocumentAnalyzer(unittest.TestCase):
     def setUp(self):
@@ -36,7 +35,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
         history_dir = tempfile.TemporaryDirectory()
         self.addCleanup(history_dir.cleanup)
         self.history_path = os.path.join(history_dir.name, "history.jsonl")
-        history_patcher = patch('src.document_analyzer.analyzer.HISTORY_PATH', self.history_path)
+        history_patcher = patch('src.document_analyzer.organize.HISTORY_PATH', self.history_path)
         history_patcher.start()
         self.addCleanup(history_patcher.stop)
         # Nor read or write the real embedding cache (a hit would also skip
@@ -478,15 +477,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
 
     def test_organize_clusters(self):
         """Test cluster organization"""
-        # Create sample DataFrame
-        df = pd.DataFrame({
-            'Path': ['doc', 'doc', 'doc'],
-            'Content': ['1', '2', '3'],
-            'Text': ['doc1', 'doc2', 'doc3'],
-            'Cluster': [0, 0, 1]
-        })
-        
-        result = self.analyzer._organize_clusters(df)
+        result = self.analyzer._organize_clusters(['doc', 'doc', 'doc'], ['doc1', 'doc2', 'doc3'], [0, 0, 1])
         self.assertIsInstance(result, dict)
         self.assertEqual(len(result), 2)  # Should have 2 clusters
         
@@ -545,7 +536,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
             (source_dir / "a.txt").write_text("a")
             (source_dir / "b.txt").write_text("b")
 
-            self.analyzer.organize_files(
+            organize_files(
                 {"Cluster_one": ["a.txt", "b.txt"]}, str(source_dir)
             )
 
@@ -564,7 +555,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
             source_dir.mkdir(exist_ok=True)
             (source_dir / "a.txt").write_text("a")
 
-            self.analyzer.organize_files(
+            organize_files(
                 {"Cluster_one": ["a.txt"]}, str(source_dir), str(target_dir)
             )
 
@@ -580,7 +571,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
         try:
             source_dir.mkdir(exist_ok=True)
             # No files created - "missing.txt" doesn't exist on disk.
-            result = self.analyzer.organize_files(
+            result = organize_files(
                 {"Cluster_one": ["missing.txt"]}, str(source_dir)
             )
             self.assertFalse((source_dir / "Cluster_one" / "missing.txt").exists())
@@ -600,7 +591,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
             dest_dir.mkdir()
             (dest_dir / "a.txt").write_text("original content")
 
-            self.analyzer.organize_files({"Cluster_one": ["a.txt"]}, str(source_dir))
+            organize_files({"Cluster_one": ["a.txt"]}, str(source_dir))
 
             self.assertEqual((dest_dir / "a.txt").read_text(), "original content")
             self.assertTrue((source_dir / "a.txt").exists())
@@ -615,7 +606,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
             source_dir.mkdir(exist_ok=True)
             (source_dir / "a.txt").write_text("a")
 
-            manifest_path = self.analyzer.organize_files(
+            manifest_path = organize_files(
                 {"Cluster_one": ["a.txt"]}, str(source_dir)
             )
 
@@ -643,10 +634,10 @@ class TestDocumentAnalyzer(unittest.TestCase):
             source_dir.mkdir(exist_ok=True)
             for name in ("a.txt", "b.txt"):
                 (source_dir / name).write_text(name)
-            first = self.analyzer.organize_files({"One": ["a.txt"]}, str(source_dir))
+            first = organize_files({"One": ["a.txt"]}, str(source_dir))
             with open(self.history_path, "a") as f:
                 f.write("not json\n")  # a corrupt line must not break --history
-            second = self.analyzer.organize_files({"Two": ["b.txt"]}, str(source_dir), copy=True)
+            second = organize_files({"Two": ["b.txt"]}, str(source_dir), copy=True)
 
             entries = read_history()
             self.assertEqual([e["manifest"] for e in entries],
@@ -662,7 +653,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
             source_dir.mkdir(exist_ok=True)
             (source_dir / "a.txt").write_text("a")
             (source_dir / "b.txt").write_text("b")
-            manifest_path = self.analyzer.organize_files(
+            manifest_path = organize_files(
                 {"Cluster_one": ["a.txt", "b.txt"]}, str(source_dir)
             )
             # Someone recreated a.txt at its original spot: that restore must
@@ -686,7 +677,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
             (source_dir / "sub").mkdir()
             (source_dir / "sub" / "inner.txt").write_text("inner")
 
-            manifest_path = self.analyzer.organize_files(
+            manifest_path = organize_files(
                 {"Cluster_one": ["a.txt", "sub"]}, str(source_dir), copy=True
             )
 
@@ -709,7 +700,7 @@ class TestDocumentAnalyzer(unittest.TestCase):
         try:
             source_dir.mkdir(exist_ok=True)
             (source_dir / "a.txt").write_text("a")
-            manifest_path = self.analyzer.organize_files(
+            manifest_path = organize_files(
                 {"Cluster_one": ["a.txt"]}, str(source_dir), copy=True
             )
             (source_dir / "a.txt").unlink()  # the copy is now the only one
@@ -797,7 +788,7 @@ class TestRoadmapFeatures(unittest.TestCase):
         self.assertEqual(folders, {"Alpha": ["new_alpha.txt"], MISC_FOLDER: ["zeta.txt"]})
         self.assertEqual(self.analyzer.last_run["scores"]["new_alpha.txt"], 1.0)  # scored against Alpha's prototype
 
-        self.analyzer.organize_files(folders, str(src), str(archive))
+        organize_files(folders, str(src), str(archive))
         self.assertTrue((archive / "Alpha" / "new_alpha.txt").exists())
         # The user's folder must not be marked as the tool's (a later run
         # would skip it); the folder the tool created is.
@@ -819,13 +810,12 @@ class TestRoadmapFeatures(unittest.TestCase):
 
     def test_depth_two_splits_big_clusters_into_subfolders(self):
         files = [f"f{i:02d}.txt" for i in range(22)]
-        df = pd.DataFrame({"Path": files, "Content": [""] * 22, "Text": files, "Cluster": [0] * 20 + [1] * 2})
         sub_labels = np.array([0] * 10 + [1] * 9 + [-1])
         self.mock_kw_extractor.extract_keywords.side_effect = [
             [("space", 0.1)], [("space planets", 0.1)], [("stars", 0.1)], [("other", 0.1)],
         ]
         with patch.object(self.analyzer, "_cluster", return_value=sub_labels):
-            result = self.analyzer._organize_clusters(df, np.zeros((22, 2)), depth=2)
+            result = self.analyzer._organize_clusters(files, files, [0] * 20 + [1] * 2, np.zeros((22, 2)), depth=2)
 
         self.assertEqual({k: len(v) for k, v in result.items()},
                          {"Space/Planets": 10, "Space/Stars": 9, "Space": 1, "Other": 2})
@@ -838,7 +828,7 @@ class TestRoadmapFeatures(unittest.TestCase):
 
     def test_undo_removes_nested_folders(self):
         src = self._files(self.root / "src", "a.txt", "b.txt")
-        manifest = self.analyzer.organize_files({"Space/Planets": ["a.txt"], "Space": ["b.txt"]}, str(src))
+        manifest = organize_files({"Space/Planets": ["a.txt"], "Space": ["b.txt"]}, str(src))
         self.assertTrue((src / "Space" / "Planets" / "a.txt").exists())
         undo_organize(manifest)
         self.assertEqual(sorted(os.listdir(src)), ["a.txt", "b.txt"])
@@ -867,21 +857,22 @@ class TestRoadmapFeatures(unittest.TestCase):
     def test_llm_failure_keeps_keyword_name(self):
         self.analyzer.llm_names = "some-model"
         self.mock_kw_extractor.extract_keywords.return_value = [("solar system", 0.1)]
-        df = pd.DataFrame({"Path": ["a", "b"], "Content": ["", ""], "Text": ["a", "b"], "Cluster": [0, 0]})
         with patch("src.document_analyzer.analyzer.urllib.request.build_opener") as build_opener:
             build_opener.return_value.open.side_effect = OSError("connection refused")
-            self.assertEqual(self.analyzer._organize_clusters(df), {"Solar_system": ["a", "b"]})
+            self.assertEqual(self.analyzer._organize_clusters(["a", "b"], ["a", "b"], [0, 0]), {"Solar_system": ["a", "b"]})
 
     def test_images_are_read_by_ocr(self):
         src = self._files(self.root / "src", "scan.png")
         with patch("src.document_analyzer.analyzer.ocr_image", return_value="nota fiscal") as ocr:
-            self.assertEqual(_read_content(str(src / "scan.png")), "nota fiscal")
+            self.assertEqual(read_content(str(src / "scan.png")), "nota fiscal")
         ocr.assert_called_once()
 
     def test_sensitive_files_are_flagged(self):
-        src = self._files(self.root / "src", "plain.txt", "other.txt")
+        # blob.zip has no text (None): pandas turned that into NaN, which is
+        # truthy, and the check crashed the whole run.
+        src = self._files(self.root / "src", "plain.txt", "other.txt", "blob.zip")
         (src / "id.txt").write_text("CPF 529.982.247-25")
-        self.mock_model.encode.return_value = np.eye(3)
+        self.mock_model.encode.return_value = np.eye(4)
         self.mock_kw_extractor.extract_keywords.return_value = [("topic", 0.5)]
         self.analyzer.analyze_directory(str(src))
         self.assertEqual(self.analyzer.last_run["sensitive"], {"id.txt": ["cpf"]})

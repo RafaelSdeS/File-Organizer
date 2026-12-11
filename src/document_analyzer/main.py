@@ -5,7 +5,8 @@ import sys
 import tomllib
 from pathlib import Path
 
-from .analyzer import DocumentAnalyzer, organize_files, read_history, undo_organize
+from .analyzer import DocumentAnalyzer
+from .organize import organize_files, read_history, undo_organize
 from .plan import parse_folders, read_plan, validate_folders, write_plan
 
 logger = logging.getLogger(__name__)
@@ -105,10 +106,14 @@ def main():
                 logger.error("Nothing to undo: every recorded run is already undone")
                 return 1
         try:
-            undo_organize(args.undo)
+            total, skipped = undo_organize(args.undo)
         except Exception as e:
             logger.error(f"Undo failed: {e}")
             return 1
+        if skipped:
+            print(f"Undo finished with {skipped} entr{'y' if skipped == 1 else 'ies'} skipped; manifest kept at {args.undo}")
+        else:
+            print(f"Undo complete: {total} entr{'y' if total == 1 else 'ies'} reverted.")
         return 0
 
     if args.apply:
@@ -186,8 +191,15 @@ def main():
     if not args.yes and not _confirm(args.copy):
         return 0
 
-    analyzer.organize_files(folder_structure, path, target, copy=args.copy)
+    _organize(folder_structure, path, target, args.copy)
     return 0
+
+
+def _organize(folders, source, target, copy):
+    manifest = organize_files(folders, source, target, copy=copy)
+    if manifest:
+        print(f"\nManifest written to {manifest}")
+        print(f"Undo with: organize-files --undo {manifest}")
 
 
 def _confirm(copy):
@@ -205,8 +217,9 @@ def _apply_plan(plan_file, copy=False, yes=False):
     for folder, files in folders.items():
         print(f"   📂 {folder} ({len(files)})")
     if yes or _confirm(copy):
-        organize_files(folders, source, target, copy=copy)
+        _organize(folders, source, target, copy)
     return 0
+
 
 def gui():
     """The file-organizer command (pyproject's gui-scripts: no console
@@ -214,5 +227,6 @@ def gui():
     sys.argv.insert(1, "--ui")
     return main()
 
+
 if __name__ == "__main__":
-  sys.exit(main())
+    sys.exit(main())

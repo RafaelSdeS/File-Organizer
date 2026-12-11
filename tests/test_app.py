@@ -42,7 +42,7 @@ class TestApp(unittest.TestCase):
             patch.object(app_module, "PORTUGUESE", False),
             # Run the background work at once, on this thread.
             patch.object(app_module.App, "_background", lambda self, work, done: done(work())),
-            patch("src.document_analyzer.analyzer.HISTORY_PATH", os.path.join(self.source, "history.jsonl")),
+            patch("src.document_analyzer.organize.HISTORY_PATH", os.path.join(self.source, "history.jsonl")),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
