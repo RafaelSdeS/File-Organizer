@@ -41,7 +41,7 @@ flowchart LR
 1. **Read.** Text is extracted from the start of each file (PDF, Office, RTF, plain text, an offline Vosk transcription for audio, or Tesseract OCR for images and scanned PDFs). A subfolder counts as one document.
 2. **Embed.** Each document becomes a vector with [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (multilingual, 512-token window), run by onnxruntime (no PyTorch). The filename's words are repeated in front of the content (`--path-weight`). Vectors are cached, so a document is only embedded once.
 3. **Center per language.** Multilingual models still encode *which language* a text is in, strongly enough that a mixed folder would otherwise split by language instead of topic. Each document's language is detected from its stopwords (English, Portuguese, Spanish, French, German, Italian or Dutch), and that language's average vector is subtracted. On the demo's 64 topic texts, agreement with the true topics goes from 0.34 to 1.00.
-4. **Pick k.** KMeans is run for every k up to `--max-clusters`. Three metrics each vote for a k, and the median vote wins.
+4. **Pick k.** KMeans is run for every k up to `--max-clusters`, and the k with the best silhouette (how much closer documents are to their own cluster than to the next one) wins.
 5. **Cluster.** KMeans runs with that k. A document goes to `Misc` instead if it is unusually far from its cluster's centre, closer to another cluster than to its own, or left alone in a cluster.
 6. **Name and move.** Each folder is named from its top YAKE keywords. Files are moved (or copied, with `--copy`), and every move is recorded in a manifest that `--undo` replays in reverse.
 
@@ -53,7 +53,7 @@ flowchart LR
 
 ![Document map](docs/img/map.png)
 
-**Choosing k.** Each metric votes for the k at its peak: the sharpest bend of the inertia curve (elbow), the best silhouette, and the best Davies-Bouldin score (its axis is flipped because lower is better). Here the votes are 4, 10 and 10, so the median picks 10. Davies-Bouldin replaced Calinski-Harabasz, which voted k = 2 on nearly every real folder; on this demo that dragged the median down to 4 and mixed topics together.
+**Choosing k.** Each panel marks the k at its peak: the sharpest bend of the inertia curve (elbow), the best silhouette, and the best Davies-Bouldin score (its axis is flipped because lower is better). Silhouette decides; here the three say 4, 10 and 10, so k = 10. It used to be the median of the three, but then two low votes win: on 134 real PDFs elbow said 3 and Davies-Bouldin 2 against silhouette's 10, which made 3 folders, one of them 61 unrelated files. Silhouette's 10 folders were coherent.
 
 ![Choosing the number of folders](docs/img/k_selection.png)
 

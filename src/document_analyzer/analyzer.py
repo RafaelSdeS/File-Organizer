@@ -752,30 +752,25 @@ class DocumentAnalyzer:
             ))
             davies_bouldin_scores.append(davies_bouldin_score(embeddings, kmeans.labels_))
 
-        # Each metric votes for a k. The elbow vote is None below 5 documents
-        # (no 2nd difference yet), leaving silhouette/Davies-Bouldin only.
-        # Davies-Bouldin (lower = better) replaced Calinski-Harabasz, which
-        # voted k=2 on nearly every real folder - so the median collapsed to
-        # min(elbow, silhouette). On the 68-file demo that meant k=4 (adjusted
-        # Rand 0.35) instead of k=10 (0.85); the 32-file test folder chose
-        # k=9 either way.
+        # Each metric's best k is kept for --report, but silhouette alone
+        # decides. It used to be the median of the three, which lets two low
+        # votes win: on 134 real PDFs elbow voted 3 and Davies-Bouldin 2
+        # against silhouette's 10, so they became 3 folders, one of 61
+        # unrelated files; silhouette's 10 were coherent. Same k as the
+        # median on the demo (10, adjusted Rand 0.90) and on 1,971 license
+        # texts (all three voted 3). Median of elbow and silhouette only: 6
+        # on the PDFs, demo ARI 0.79. (Calinski-Harabasz, before
+        # Davies-Bouldin, voted 2 on nearly every real folder.) The elbow
+        # vote is None below 5 documents (no 2nd difference yet).
+        # ponytail: silhouette was still rising at 10 on the PDFs - max_k caps
+        # it, and at 20 it took 20 (too fragmented: 21 files in Misc). Raise
+        # --max-clusters by hand for big folders.
         votes = {
             "silhouette": K[int(np.argmax(silhouette_scores))],
             "davies_bouldin": K[int(np.argmin(davies_bouldin_scores))],
             "elbow": _elbow_k(K, distortions),
         }
-
-        # Median, not most-common: when all three metrics disagree, Counter
-        # just returned the first-inserted candidate (silhouette), which on a
-        # dense blob plus a few outliers always votes for a tiny k. The median
-        # still returns the majority value whenever two metrics agree.
-        k_optimal = int(np.median([k for k in votes.values() if k is not None]))
-
-        # Validate result
-        if k_optimal < 2:
-            k_optimal = 2
-        if k_optimal >= len(embeddings):
-            k_optimal = len(embeddings) - 1
+        k_optimal = votes["silhouette"]  # in K, so already 2 <= k < n
 
         self.k_scores = {
             "k": list(K),

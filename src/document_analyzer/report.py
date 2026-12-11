@@ -194,7 +194,7 @@ def _k_selection(plt, scores, out_dir):
     vote_line = " · ".join(f"{name} {vote if vote is not None else '–'}"
                            for name, _, _, _, vote in panels)
     _headline(fig, f"Picking the number of folders: k = {chosen}",
-              f"Each metric votes for its peak and the median wins (shaded column).  Votes: {vote_line}")
+              f"Silhouette's peak decides (shaded column); the others are for comparison.  Votes: {vote_line}")
     fig.tight_layout(rect=(0, 0, 1, 0.86))
     return _save(plt, fig, out_dir, "k_selection.png")
 

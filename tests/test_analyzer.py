@@ -311,6 +311,17 @@ class TestDocumentAnalyzer(unittest.TestCase):
         optimal_k = self.analyzer._find_optimal_clusters(embeddings, max_k=4)
         self.assertEqual(optimal_k, 4)
 
+    def test_silhouette_decides_against_two_low_votes(self):
+        """Regression: k was the median of three votes, so Davies-Bouldin
+        (2) and elbow (3) outvoted silhouette (10) on 134 real PDFs."""
+        embeddings = np.random.default_rng(0).random((30, 4))
+        rising = iter(range(100))  # silhouette best at the last k
+        with patch("src.document_analyzer.analyzer.silhouette_score", side_effect=lambda *a, **kw: next(rising)), \
+             patch("src.document_analyzer.analyzer.davies_bouldin_score", side_effect=lambda e, labels: labels.max()):
+            k = self.analyzer._find_optimal_clusters(embeddings, max_k=6)
+        self.assertEqual(self.analyzer.k_scores["votes"]["davies_bouldin"], 2)
+        self.assertEqual(k, 6)
+
     def test_elbow_votes_for_sharpest_bend(self):
         """Regression: K[argmin(2nd diff)] picked the flattest stretch and was
         off by one; the elbow is the max 2nd difference, centred on K[i+1].
