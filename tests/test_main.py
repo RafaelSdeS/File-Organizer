@@ -51,6 +51,7 @@ class TestMainCLI(unittest.TestCase):
         run.assert_called_once()
         self.assertEqual(run.call_args.kwargs["path"], "some/dir")
         self.assertTrue(run.call_args.kwargs["copy"])
+        self.assertEqual(run.call_args.kwargs["theme"], "auto")
 
     def test_output_survives_a_legacy_console_encoding(self):
         """Windows consoles/pipes can be cp1252, which has no folder emoji:

@@ -69,6 +69,7 @@ def parse_args():
     parser.add_argument("--plan", metavar="FILE", help="Write the proposed folders to FILE as editable text instead of moving anything (implies --dry-run); then edit it and run --apply FILE")
     parser.add_argument("--apply", metavar="FILE", help="Organize as written in a plan file from --plan (no analysis, no model load)")
     parser.add_argument("--ui", action="store_true", help="Open the app: a window to analyze, review, edit and apply (needs Tk, part of Python; on Debian/Ubuntu: apt install python3-tk)")
+    parser.add_argument("--theme", choices=("auto", "light", "dark"), default=config.get("theme", "auto"), help="The app's colours: auto follows the system (default), or light / dark")
     parser.add_argument("--into", metavar="DIR", default=config.get("into"), help="File documents into the subfolders DIR already has, when they fit; the rest get new folders in DIR")
     parser.add_argument("--depth", type=int, default=config.get("depth", 1), help="Folder levels: 2+ splits big folders (20+ files) into subfolders (default: 1)")
     parser.add_argument("--llm-names", metavar="MODEL", default=config.get("llm_names"), help="Name folders with this model on a local Ollama server (127.0.0.1:11434), one request per folder; keyword names otherwise")
@@ -145,7 +146,7 @@ def main():
         except ImportError as e:  # Python built without Tk (Debian/Ubuntu ship it separately)
             logger.error(f"The app needs Tk ({e}). On Debian/Ubuntu: sudo apt install python3-tk")
             return 1
-        run(analyzer, path=path, into=args.into, target_dir=args.target_dir, copy=args.copy, folders=args.folders)
+        run(analyzer, path=path, into=args.into, target_dir=args.target_dir, copy=args.copy, folders=args.folders, theme=args.theme)
         return 0
 
     try:

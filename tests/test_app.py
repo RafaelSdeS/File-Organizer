@@ -47,7 +47,7 @@ class TestApp(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(logging.getLogger("src.document_analyzer").setLevel, logging.NOTSET)  # the app raises it to INFO
-        self.app = app_module.App(self.analyzer, path=self.source)
+        self.app = app_module.App(self.analyzer, path=self.source, theme="light")
         self.addCleanup(self.app.destroy)
 
     def children(self, folder):
@@ -55,10 +55,11 @@ class TestApp(unittest.TestCase):
 
     def test_analysis_fills_the_folder_list(self):
         self.assertEqual(self.children("Alpha"), FILES[:4])
-        self.assertEqual(self.app.tree.set("f/a.txt", "flags"), "CPF")
-        self.assertIn("5 files into 2 folders", self.app.summary.cget("text"))
-        buttons = [b.cget("text") for b in self.app.suggest_box.winfo_children() if isinstance(b, tk.ttk.Button)]
+        self.assertEqual(self.app.tree.item("f/a.txt", "text"), " a.txt   ⚠ CPF")
+        self.assertEqual(self.app.summary.cget("text"), "5 files → 2 folders")
+        buttons = [b.cget("text") for b in self.app.suggest_box.winfo_children() if isinstance(b, tk.ttk.Radiobutton)]
         self.assertEqual(buttons, ["2 (suggested)", "3"])
+        self.assertEqual(self.app.k_var.get(), 2)  # the one in use is the selected one
 
     def test_move_rename_apply_and_undo(self):
         self.app.move(["e.txt"], "Alpha")
@@ -97,9 +98,59 @@ class TestApp(unittest.TestCase):
         self.analyzer.split_folder.assert_called_once_with("Alpha", FILES[:4])
         self.assertEqual(list(self.app.plan["folders"]), ["Alpha/One", "Alpha/Two", "Misc"])
 
+    def test_dropping_on_a_file_or_folder_row_moves_to_that_folder(self):
+        self.app.move(["d.txt"], app_module.LEFT)
+        self.assertEqual(self.app._drop_target("f/b.txt"), "Alpha")
+        self.assertEqual(self.app._drop_target("d/Misc"), "Misc")
+        self.assertEqual(self.app._drop_target("f/d.txt"), app_module.LEFT)  # "left where they are"
+        self.assertIsNone(self.app._drop_target(""))  # below the last row
+
+    def test_move_to_menu_lists_the_folders_and_leaving_it(self):
+        menu = self.app._move_menu(self.app)
+        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) == "command"]
+        self.assertEqual(labels, ["Alpha", "Misc", "Leave where it is"])
+
+    def test_the_weakest_fit_is_marked_and_listed_first(self):
+        self.analyzer.last_run["scores"] = {**{f: 0.9 for f in FILES}, "c.txt": 0.2}
+        self.app.analyze()
+        self.assertEqual(self.app.tree.item("f/c.txt", "tags"), ("weak",))
+        self.assertEqual(self.app.tree.item("f/a.txt", "tags"), "")
+        self.assertEqual(self.children("Alpha")[0], "c.txt")
+
+    def test_apply_button_says_what_it_will_do(self):
+        self.assertEqual(self.app.apply_button.cget("text"), "Move 5 files")
+        self.app.copy_var.set(True)
+        self.assertEqual(self.app.apply_button.cget("text"), "Copy 5 files")
+
+    def test_dark_theme_recolours_the_plain_tk_widgets(self):
+        self.app.toggle_theme()
+        dark = app_module.PALETTES["dark"]["surface"]
+        self.assertEqual((self.app.map.cget("background"), self.app.details.cget("background")), (dark, dark))
+        self.assertTrue(self.app.tree.exists("f/a.txt"))  # re-rendered with the new colours
+
     def test_status_shows_the_pipelines_progress(self):
         logging.getLogger("src.document_analyzer.embed").info("Embedded 4 of 25...")
         self.assertEqual(self.app.progress.message, "Embedded 4 of 25...")
+
+
+class TestSquarify(unittest.TestCase):
+    """The treemap's layout: no Tk needed."""
+
+    def test_cells_tile_the_box_without_overlapping(self):
+        sizes = [500, 300, 120, 80, 80, 30, 10, 1, 0]
+        cells = app_module._squarify(sizes, 10, 20, 300, 200) if DISPLAY else None
+        if cells is None:
+            self.skipTest("needs Tk to import the app")
+        self.assertEqual(len(cells), len(sizes))
+        self.assertAlmostEqual(sum(w * h for _, _, w, h in cells), 300 * 200, places=3)
+        for x, y, w, h in cells:
+            self.assertTrue(10 - 1e-6 <= x and x + w <= 310 + 1e-6 and 20 - 1e-6 <= y and y + h <= 220 + 1e-6)
+        for i, (x1, y1, w1, h1) in enumerate(cells):
+            for x2, y2, w2, h2 in cells[i + 1:]:
+                overlap = max(0, min(x1 + w1, x2 + w2) - max(x1, x2)) * max(0, min(y1 + h1, y2 + h2) - max(y1, y2))
+                self.assertLess(overlap, 1e-6)
+        big = cells[0]
+        self.assertLess(max(big[2], big[3]) / min(big[2], big[3]), 3)  # squarish, not a sliver
 
 
 if __name__ == "__main__":

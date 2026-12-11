@@ -246,6 +246,14 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       each tenth (`Embedded N of M...`) instead of a tqdm bar, so the app's
       status line shows it. Standalone executables (PyInstaller): only if
       pip isn't enough.
+- [x] **App look** (2026-12-11, after a first try of the plain one): our
+      own light/dark theme on ttk's clam (same on every OS; dark follows
+      the system, `--theme`), steps 1-2-3, a welcome card, drag files onto
+      folders, right-click menu, fit bars in the list, and a WizTree-like
+      map of blocks (squarified treemap by bytes) beside the t-SNE dots.
+      Still open: dropping files from the file manager onto the window
+      (Tk needs `tkdnd`, a new dependency); remembering the theme picked
+      with the button (`--theme`/config covers it); dark mode on KDE.
 - Not doing: grouping numbered series (`aula01..aula12`) — no folder has
   shown them split yet; CLI messages in Portuguese — the README is English.
 

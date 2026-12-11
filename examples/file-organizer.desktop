@@ -7,4 +7,5 @@ Comment[pt_BR]=Agrupa documentos pelo assunto, neste computador
 Exec=file-organizer
 Icon=folder
 Terminal=false
+StartupWMClass=File-organizer
 Categories=Utility;FileTools;

@@ -107,6 +107,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--undo MANIFEST` | Revert a previous run (`--undo last`: the newest one not yet undone). Moved files go back, copies are deleted (never the last copy), and the emptied folders and the manifest are removed |
 | `--history` | List past runs, newest first, with the command to undo each one (kept in `~/.local/state/file-organizer/history.jsonl`) |
 | `--ui` | Open the app to analyze, review, edit and apply (see below); `file-organizer` does the same |
+| `--theme auto\|light\|dark` | The app's colours; `auto` (default) follows the system |
 | `--into DIR` | File documents into the subfolders `DIR` already has, when they fit; the rest get new folders in `DIR` |
 | `--plan FILE` / `--apply FILE` | Write the proposal as an editable text file instead of moving; apply a (hand-edited) plan |
 | `--depth N` | `2` or more splits folders of 20+ files into subfolders (default `1`) |
@@ -132,7 +133,13 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 
 ### The app: `file-organizer`
 
-`file-organizer` (or `organize-files --ui`, or `organize-files ~/Downloads --ui` to start analyzing right away) opens a window. Choose a folder (and optionally an `--into` folder, and a number of folders or their names), and the proposal comes back with each file's similarity to its folder, lowest first, since those are the ones to check. Select a file to see the start of its text. Rename folders (double-click or F2), move the selected files with "Move to", add folders, split one into subfolders, try another of the suggested numbers of folders, see the document map, then Apply. History lists past runs with an Undo button. While it analyzes, the window shows which stage it is in, and it speaks Portuguese on a Portuguese system. The flags and the config file apply to it as to the command line.
+![The app on the demo folder](docs/img/app.png)
+
+`file-organizer` (or `organize-files --ui`, or `organize-files ~/Downloads --ui` to start analyzing right away) opens a window. Choose a folder and the analysis starts; "Options" has `--into` and the number (or names) of folders. The proposal comes back as a list of folders and, below it, a map of blocks: one per file, sized by bytes and grouped by folder, in a darker blue the better the file fits its folder. Amber marks the files worth a look (they also come first in each folder), and a red edge the ones with a CPF or card number. The "Similarity" map places the files by content instead.
+
+Drag files onto another folder, or right-click for Move to, Open file, Rename, Split and New folder (also in the bar above the list). Double-click a file to open it, a folder to rename it. The panel on the right shows the start of the selected file's text. The buttons next to "Number of folders" try another of the suggested numbers. The Apply button says what it will do ("Move 68 files"), and History lists past runs with an Undo button.
+
+Light or dark follows the system (Windows, macOS, GNOME), or set `--theme light` / `--theme dark` (or `theme = "dark"` in the config file); the button in the corner switches it for the session. The window speaks Portuguese on a Portuguese system, and the flags and the config file apply to it as to the command line.
 
 It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install python3-tk`), so nothing else to install and no port or browser involved. On Windows `file-organizer` opens without a console window. On Linux, `cp examples/file-organizer.desktop ~/.local/share/applications/` puts it in the applications menu.
 
