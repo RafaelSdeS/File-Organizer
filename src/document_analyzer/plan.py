@@ -1,5 +1,5 @@
 """A run's proposed folders as an editable text file (--plan / --apply), and
-the checks any user-edited plan (file or --ui) must pass before files move.
+the checks any user-edited plan (file or the app) must pass before files move.
 
     # organize-files plan	source=/abs/src	target=/abs/dst
     [Solar_system]

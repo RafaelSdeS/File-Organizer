@@ -41,6 +41,16 @@ class TestEmbedder(unittest.TestCase):
         self.assertEqual(set(self.session.run.call_args.args[1]), {"input_ids", "attention_mask"})
         self.tokenizer.enable_truncation.assert_called_once_with(512)
 
+    def test_progress_goes_to_the_log_at_most_every_tenth(self):
+        """The app and the terminal show the INFO log; the app never saw
+        the tqdm bar this replaced."""
+        with patch.object(embed, "BATCH_SIZE", 2), self.assertLogs(embed.logger, "INFO") as logs:
+            self.embedder.encode(["x" * (i + 1) for i in range(25)])
+        messages = [r.getMessage() for r in logs.records]
+        self.assertTrue(1 <= len(messages) <= 9, messages)
+        self.assertEqual(messages[0], "Embedded 4 of 25...")
+        self.assertTrue(all(m.startswith("Embedded ") and m.endswith(" of 25...") for m in messages))
+
 
 if __name__ == "__main__":
     unittest.main()

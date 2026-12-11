@@ -9,11 +9,14 @@ vs 1.6 GB), and ~130 MB of dependencies instead of ~900 MB (torch's CPU
 build; the default PyPI build with CUDA is several GB).
 ponytail: CPU only; onnxruntime-gpu + CUDAExecutionProvider if a GPU matters.
 """
+import logging
+
 import numpy as np
 import onnxruntime
 from huggingface_hub import hf_hub_download
 from tokenizers import Tokenizer
-from tqdm import tqdm  # a huggingface_hub dependency
+
+logger = logging.getLogger(__name__)
 
 MAX_TOKENS = 512
 # Peak memory grows with the batch (attention over 512 tokens): 32 was 15%
@@ -32,16 +35,25 @@ class Embedder:
         self.session = onnxruntime.InferenceSession(fetch("onnx/model.onnx"), providers=["CPUExecutionProvider"])
         self.input_names = {i.name for i in self.session.get_inputs()}
 
-    def encode(self, texts, show_progress_bar=False):
+    def encode(self, texts):
         """Unit-length embeddings, one row per text. Texts of similar length
         are batched together (as sentence-transformers does), so short ones
-        aren't padded to the longest in the folder."""
+        aren't padded to the longest in the folder.
+
+        Progress goes to the INFO log at every tenth ("Embedded 200 of
+        2000..."), like the reading stage's, so the terminal and the app
+        show it the same way."""
         order = np.argsort([-len(text) for text in texts], kind="stable")
         rows = [None] * len(texts)
-        for start in tqdm(range(0, len(texts), BATCH_SIZE), desc="Batches", disable=not show_progress_bar):
+        reported = 0
+        for start in range(0, len(texts), BATCH_SIZE):
             batch = order[start:start + BATCH_SIZE]
             for i, vector in zip(batch, self._embed([texts[i] for i in batch])):
                 rows[i] = vector
+            done = start + len(batch)
+            if done * 10 // len(texts) > reported and done < len(texts):
+                reported = done * 10 // len(texts)
+                logger.info(f"Embedded {done} of {len(texts)}...")
         vectors = np.array(rows, dtype=np.float32)
         return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
 

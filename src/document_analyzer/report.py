@@ -101,7 +101,7 @@ def _declutter(fig, labels, step=5, tries=15):
 
 
 def tsne_xy(embeddings):
-    """2-D map coordinates in [0, 1] (needs 3+ documents); also used by --ui.
+    """2-D map coordinates in [0, 1] (needs 3+ documents); also the app's map.
 
     t-SNE keeps each file's nearest neighbours near it, which is the question
     here ("did similar files land together?"). Fixed seed, so the same run

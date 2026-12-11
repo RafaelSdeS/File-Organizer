@@ -39,6 +39,19 @@ class TestMainCLI(unittest.TestCase):
         with patch('sys.argv', ["main.py"] + argv):
             main_module.main()
 
+    def test_gui_command_opens_the_app_with_the_flags(self):
+        """file-organizer (the gui-script) is organize-files --ui."""
+        try:
+            import tkinter  # noqa: F401 - the app module needs it
+        except ImportError:
+            self.skipTest("no tkinter")
+        with patch('sys.argv', ["file-organizer", "some/dir", "--copy"]), \
+             patch('src.document_analyzer.app.run') as run:
+            self.assertEqual(main_module.gui(), 0)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["path"], "some/dir")
+        self.assertTrue(run.call_args.kwargs["copy"])
+
     def test_output_survives_a_legacy_console_encoding(self):
         """Windows consoles/pipes can be cp1252, which has no folder emoji:
         printing the structure used to raise UnicodeEncodeError."""

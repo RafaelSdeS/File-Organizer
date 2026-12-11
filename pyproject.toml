@@ -28,8 +28,8 @@ viz = ["matplotlib"]
 [project.scripts]
 organize-files = "document_analyzer.main:main"
 
+[project.gui-scripts]
+file-organizer = "document_analyzer.main:gui"
+
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.setuptools.package-data]
-document_analyzer = ["ui.html"]

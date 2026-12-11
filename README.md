@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/RafaelSdeS/File-Organizer/actions/workflows/tests.yml/badge.svg)](https://github.com/RafaelSdeS/File-Organizer/actions/workflows/tests.yml)
 
-A local CLI (and a local web page, `--ui`) that reads the documents in a folder, groups them by what they are *about*, and moves them into folders named after each group's keywords. Everything runs on your machine; the only network access is a one-time download of the models, and a test proves it.
+A local CLI (and a desktop app, `file-organizer`) that reads the documents in a folder, groups them by what they are *about*, and moves them into folders named after each group's keywords. Everything runs on your machine; the only network access is a one-time download of the models, and a test proves it.
 
 Why this and not an LLM that sorts file by file? It looks at the whole folder at once, so the folders come from your documents, not from a generic list of categories. It runs on a CPU in minutes with a 470 MB model, gives the same answer every time, and can file new documents into the folders you already have (`--into`), so moving a file by hand is all it takes to teach it.
 
@@ -88,7 +88,7 @@ Or `pip install -r requirements.txt` for everything, optional dependencies inclu
 ```bash
 organize-files ~/Downloads --dry-run      # preview only
 organize-files ~/Downloads                # asks before moving
-organize-files --ui                       # the same, in a page in your browser
+organize-files --ui                       # the same, in a window (or just run file-organizer)
 organize-files ~/Downloads --into ~/Documents   # file into the folders you already have
 organize-files --history                  # past runs, each with its undo command
 organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
@@ -106,7 +106,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--copy` | Copy instead of move; originals stay where they are |
 | `--undo MANIFEST` | Revert a previous run (`--undo last`: the newest one not yet undone). Moved files go back, copies are deleted (never the last copy), and the emptied folders and the manifest are removed |
 | `--history` | List past runs, newest first, with the command to undo each one (kept in `~/.local/state/file-organizer/history.jsonl`) |
-| `--ui` | Open a page in your browser to analyze, review, edit and apply (see below) |
+| `--ui` | Open the app to analyze, review, edit and apply (see below); `file-organizer` does the same |
 | `--into DIR` | File documents into the subfolders `DIR` already has, when they fit; the rest get new folders in `DIR` |
 | `--plan FILE` / `--apply FILE` | Write the proposal as an editable text file instead of moving; apply a (hand-edited) plan |
 | `--depth N` | `2` or more splits folders of 20+ files into subfolders (default `1`) |
@@ -115,7 +115,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--report DIR` | Save the three charts above for this run (needs `[viz]`) |
 | `--misc-threshold N` | Send to `Misc` documents more than mean + N std from their cluster centre, closer to another cluster, or alone in one; `0` disables `Misc` (default `2.0`) |
 | `--max-clusters N` | Largest k to consider (default `10`) |
-| `--folders N` | Make exactly N folders instead of picking k, with no `Misc` (with `--into`: N new folders). Also a field in `--ui` |
+| `--folders N` | Make exactly N folders instead of picking k, with no `Misc` (with `--into`: N new folders). Also a field in the app |
 | `--folders "A, B, C"` | Use these folders: the documents (with `--into`, those that fit none of your folders) are grouped into that many, and each group gets the name nearest it |
 | `--min-files N` | Send to `Misc` the files of folders smaller than N (default `2`: no one-file folders) |
 | `--spaced-names` | `Solar system` instead of `Solar_system` for the folders it names |
@@ -123,18 +123,18 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--keyword-ngram N` / `--keyword-count N` | YAKE keyword length / how many to extract; the top 2 name the folder (defaults `2` / `5`) |
 | `--exclude PATTERN` | Glob to skip, repeatable (`--exclude '*.log'`) |
 | `--include-all` | Don't skip hidden entries, `__pycache__` or `node_modules` |
-| `--verbose` / `--quiet` | DEBUG / WARNING logging (default INFO, which also shows a progress bar and stage timings) |
+| `--verbose` / `--quiet` | DEBUG / WARNING logging (default INFO, which also shows progress lines and stage timings) |
 | `--version` | Print the installed version |
 
-**Safety.** Nothing moves without confirmation (or `-y`). An existing file is never overwritten. Folders created by a previous run are marked and skipped on the next run. Every run writes an undo manifest and a line in the history. Files that contain a CPF (check digits verified) or a card number (Luhn) are flagged in the output, the plan and the page, so you know where your ID scans ended up. They are only flagged, never moved on that basis.
+**Safety.** Nothing moves without confirmation (or `-y`). An existing file is never overwritten. Folders created by a previous run are marked and skipped on the next run. Every run writes an undo manifest and a line in the history. Files that contain a CPF (check digits verified) or a card number (Luhn) are flagged in the output, the plan and the app, so you know where your ID scans ended up. They are only flagged, never moved on that basis.
 
-**Network.** After the first run, nothing goes over the network. The embedding model (~470 MB) is downloaded from huggingface.co once, pinned to a fixed revision; every later run loads it from the local cache without even checking for updates. Vosk models are downloaded once per language, and only if you organize audio. This is tested, not just promised: `tests/test_quality.py` blocks and records every non-loopback connection and DNS lookup while it builds the analyzer and organizes the demo, and fails if anything tried. `--ui` listens on 127.0.0.1 only, and `--llm-names` talks only to 127.0.0.1:11434, never through a proxy.
+**Network.** After the first run, nothing goes over the network. The embedding model (~470 MB) is downloaded from huggingface.co once, pinned to a fixed revision; every later run loads it from the local cache without even checking for updates. Vosk models are downloaded once per language, and only if you organize audio. This is tested, not just promised: `tests/test_quality.py` blocks and records every non-loopback connection and DNS lookup while it builds the analyzer and organizes the demo, and fails if anything tried. The app opens no network port at all, and `--llm-names` talks only to 127.0.0.1:11434, never through a proxy.
 
-### The page: `--ui`
+### The app: `file-organizer`
 
-`organize-files --ui` (or `organize-files ~/Downloads --ui` to start analyzing right away) opens a page in your browser. Type a folder (and optionally an `--into` folder, and a number of folders or their names), and the proposal comes back with each file's similarity to its folder, lowest first, since those are the ones to check. Open a file's name to see the start of its text. Rename folders, move files between them with the menu next to each file, add folders, split one into subfolders, try another of the suggested numbers of folders, see the document map, then Apply. History lists past runs with an Undo button. While it analyzes, the page shows which stage it is in, and it speaks Portuguese to a Portuguese browser.
+`file-organizer` (or `organize-files --ui`, or `organize-files ~/Downloads --ui` to start analyzing right away) opens a window. Choose a folder (and optionally an `--into` folder, and a number of folders or their names), and the proposal comes back with each file's similarity to its folder, lowest first, since those are the ones to check. Select a file to see the start of its text. Rename folders (double-click or F2), move the selected files with "Move to", add folders, split one into subfolders, try another of the suggested numbers of folders, see the document map, then Apply. History lists past runs with an Undo button. While it analyzes, the window shows which stage it is in, and it speaks Portuguese on a Portuguese system. The flags and the config file apply to it as to the command line.
 
-The page is served by Python's standard library on 127.0.0.1 only. It's one HTML file that loads nothing from anywhere, and the server's Content-Security-Policy forbids it. Each run gets a fresh access token (in the link the terminal prints), and requests naming another host are refused.
+It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install python3-tk`), so nothing else to install and no port or browser involved. On Windows `file-organizer` opens without a console window. On Linux, `cp examples/file-organizer.desktop ~/.local/share/applications/` puts it in the applications menu.
 
 ### Your own folders: `--into`
 

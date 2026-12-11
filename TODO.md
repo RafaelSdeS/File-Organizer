@@ -203,7 +203,7 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [x] **`--report DIR`** — document map, k-selection and similarity charts
       (`report.py`, matplotlib as the `[viz]` extra). Also what found the two
       clustering bugs above.
-- [x] **Progress bar** on embedding (hidden under `--quiet`).
+- [x] **Progress bar** on embedding (hidden under `--quiet`). Now progress lines (2026-12-11), which the app can show.
 - [x] **Undo cleans up** the emptied cluster folders and the manifest.
 - [x] **Vosk**: models in `~/.cache/vosk` (were re-downloaded after every
       reboot from the temp dir); transcription language follows `--lang`.
@@ -236,11 +236,16 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
   (`Public_license_implied_warranties` -> `Software_copyright_notice`), not
   clearly better. ~11 s on 2,000 files isn't worth either; revisit if
   someone runs 10,000+.
-- [ ] **Native desktop app** (decided 2026-12-11; reverses the "no desktop
-      GUI" below). Toolkit not chosen yet. It needs embedding progress: today
-      that is a tqdm bar on the terminal, which neither `--ui` nor an app can
-      read (the page just says "generating embeddings..."), so
-      `Embedder.encode` has to report it another way (log lines or a callback).
+- [x] **Native desktop app** (decided 2026-12-11; replaces the web page).
+      tkinter, which comes with Python: no new dependency (PySide6 would be
+      bigger than the rest of the project; pywebview would still be a page).
+      `src/document_analyzer/app.py`, opened by `organize-files --ui` or the
+      `file-organizer` gui-script (no console on Windows), plus
+      `examples/file-organizer.desktop`. Same features as the page had;
+      no port is opened any more. Embedding progress is now INFO lines at
+      each tenth (`Embedded N of M...`) instead of a tqdm bar, so the app's
+      status line shows it. Standalone executables (PyInstaller): only if
+      pip isn't enough.
 - Not doing: grouping numbered series (`aula01..aula12`) — no folder has
   shown them split yet; CLI messages in Portuguese — the README is English.
 
@@ -267,7 +272,7 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       (cosine to its folder's centroid, weakest first), shared validator for
       user-typed folder/file names. Verified end to end: rename in the
       file → apply → undo.
-- [x] **Local web UI** `--ui` (stdlib `http.server` on 127.0.0.1, token in
+- [x] **Local web UI** `--ui` (replaced by the native app on 2026-12-11) (stdlib `http.server` on 127.0.0.1, token in
       the URL fragment + Host check, strict CSP, single `ui.html` with no
       external URL): analyze, move via a per-file `<select>`, rename, map,
       apply, history, undo. Checked in headless Chromium at desktop and phone

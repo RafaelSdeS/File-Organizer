@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=File Organizer
+Name[pt_BR]=Organizador de Arquivos
+Comment=Group documents by what they are about, on this computer
+Comment[pt_BR]=Agrupa documentos pelo assunto, neste computador
+Exec=file-organizer
+Icon=folder
+Terminal=false
+Categories=Utility;FileTools;

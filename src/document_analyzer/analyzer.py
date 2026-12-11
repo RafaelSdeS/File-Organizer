@@ -538,7 +538,7 @@ class DocumentAnalyzer:
                             file_data = self._analyze_folder(entry)
 
                         files_data.append(file_data)
-                        if len(files_data) % 100 == 0:  # progress for --ui on big folders
+                        if len(files_data) % 100 == 0:  # progress for the app on big folders
                             logger.info(f"Read {len(files_data)} entries...")
 
                     except Exception as e:
@@ -696,10 +696,7 @@ class DocumentAnalyzer:
             logger.info(f"{len(texts) - len(missing)} of {len(texts)} embeddings from the cache")
         if missing:
             try:
-                encoded = self.model.encode(
-                    [texts[i] for i in missing],
-                    show_progress_bar=logger.isEnabledFor(logging.INFO),
-                )
+                encoded = self.model.encode([texts[i] for i in missing])
             except Exception as e:
                 raise RuntimeError(f"Failed to generate embeddings: {str(e)}")
             for i, vector in zip(missing, encoded):
