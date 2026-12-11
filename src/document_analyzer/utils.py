@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import chardet
 import zipfile
 import xml.etree.ElementTree as ET
@@ -63,6 +64,25 @@ def ocr_image(path):
                             capture_output=True, encoding="utf-8", errors="replace", timeout=300)
     text = result.stdout.strip()
     return text if len(text) >= OCR_MIN_CHARS else None
+
+
+# PDFs typeset with LaTeX's old fonts extract accents as separate spacing
+# marks before the letter: "El´etrica", "Fun¸c˜ao", "Dom´ınio" (dotless i).
+# Those became folder names like "Circuitos_el´etricos".
+SPACING_ACCENTS = {"´": "́", "ˆ": "̂", "˜": "̃", "¨": "̈", "¸": "̧"}
+_SPACING_ACCENT = re.compile(f"([{''.join(SPACING_ACCENTS)}])([^\\W\\d_])")
+
+
+def _join_spacing_accents(text):
+    """"´e" -> "é", "¸c" -> "ç". Only when the pair composes into one
+    character, so a stray mark elsewhere ("don´t") stays as it was.
+    ponytail: the ASCII ` ^ ~ are left alone - they mean other things in
+    ordinary text."""
+    def join(m):
+        letter = "i" if m[2] == "ı" else m[2]  # ı + acute is í
+        joined = unicodedata.normalize("NFC", letter + SPACING_ACCENTS[m[1]])
+        return joined if len(joined) == 1 else m[0]
+    return _SPACING_ACCENT.sub(join, text)
 
 
 def _ocr_pdf(reader, max_chars=None):
@@ -240,7 +260,7 @@ def read_file(file_path, max_chars=None):
                     if not text:
                         logger.info(f"No text found in PDF file: {file_path}")
                         return ""
-                    return text[:max_chars]
+                    return _join_spacing_accents(text[:max_chars])
             except PdfReadError as e:
                 logger.error(f"Invalid PDF format: {file_path} - {str(e)}")
                 raise ValueError(f"Invalid PDF format: {file_path}")

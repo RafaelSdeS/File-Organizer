@@ -14,6 +14,7 @@ import hashlib
 import re
 import sqlite3
 import time
+import unicodedata
 import urllib.request
 from collections import Counter
 from datetime import datetime
@@ -215,15 +216,22 @@ def _folder_name(keywords, taken=()):
     "Engenharia_eletrica_energia_eletrica". `taken` words (a parent
     folder's) are skipped too, and so are keywords made only of them, so a
     subfolder names what sets it apart from its parent; "" if nothing does.
+    Words match regardless of accents: a file named "Circuitos_Eletricos"
+    and its text "elétricos" gave "Circuitos_eletricos_elétricos".
     """
-    seen, words = set(taken), []
-    keywords = [k for k in keywords if any(w.lower() not in seen for w in k.split())]
+    seen, words = {_fold(w) for w in taken}, []
+    keywords = [k for k in keywords if any(_fold(w) not in seen for w in k.split())]
     for keyword in keywords[:2]:
         for word in keyword.split():
-            if word.lower() not in seen:
-                seen.add(word.lower())
+            if _fold(word) not in seen:
+                seen.add(_fold(word))
                 words.append(word)
     return "_".join(words).capitalize()
+
+
+def _fold(word):
+    """Lowercase without accents, for comparing words."""
+    return "".join(c for c in unicodedata.normalize("NFKD", word.lower()) if not unicodedata.combining(c))
 
 
 def _is_noise_entry(name, skip_noise, exclude_patterns):
@@ -240,8 +248,7 @@ def _read_content(full_path, db=None):
     pypdf and OCR - is kept under a hash of the file's bytes, so an
     unchanged file isn't parsed again, even moved or renamed. Other formats
     read in milliseconds and aren't stored.
-    ponytail: a change to the readers only shows once the cache is deleted
-    or with --no-cache.
+    A change to what the readers return needs a new version in _text_key.
     """
     ext = os.path.splitext(full_path)[1].lower()
     key = _text_key(full_path) if db is not None and (ext == ".pdf" or ext in image_files) else None
@@ -275,13 +282,15 @@ def _read_content(full_path, db=None):
 
 def _text_key(path):
     """The text cache's key: the file's sha256 plus what else changes the
-    text read from it (installing tesseract makes scans readable)."""
+    text read from it (installing tesseract makes scans readable). The
+    last part is the readers' version: bump it when read_file's PDF or OCR
+    output changes (2: accents joined)."""
     try:
         with open(path, "rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest()
     except OSError:
         return None
-    return f"{digest}:{READ_CHARS}:{bool(TESSERACT)}"
+    return f"{digest}:{READ_CHARS}:{bool(TESSERACT)}:2"
 
 
 def _close_text_cache(db):

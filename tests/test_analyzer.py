@@ -534,6 +534,8 @@ class TestDocumentAnalyzer(unittest.TestCase):
         )
         self.assertEqual(_folder_name(["contrato", "imobiliario"]), "Contrato_imobiliario")
         self.assertEqual(_folder_name([]), "")
+        # the same word with and without accents (file name vs. text)
+        self.assertEqual(_folder_name(["circuitos eletricos", "elétricos resposta"]), "Circuitos_eletricos_resposta")
 
     def test_organize_files_moves_files_in_place(self):
         """organize_files should move each listed file into its cluster folder."""

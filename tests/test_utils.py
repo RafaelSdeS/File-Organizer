@@ -281,6 +281,28 @@ class TestOcr(unittest.TestCase):
             self.assertEqual(os.listdir(tmp), ["scan.pdf"])  # temp image removed
 
 
+class TestSpacingAccents(unittest.TestCase):
+    def test_joins_latex_pdf_accents(self):
+        """As pypdf extracts LaTeX PDFs: the mark comes before its letter."""
+        self.assertEqual(utils_module._join_spacing_accents("Engenharia El´etrica: Fun¸c˜ao, Dom´ınio, ferˆencia, s´erie"),
+                         "Engenharia Elétrica: Função, Domínio, ferência, série")
+
+    def test_leaves_other_text_alone(self):
+        for text in ("don´t", "ação já é", "a ¨ b", "x^2 ~ `code`"):
+            self.assertEqual(utils_module._join_spacing_accents(text), text)
+
+    def test_read_file_applies_it_to_pdfs(self):
+        page = MagicMock()
+        page.extract_text.return_value = "Circuitos El´etricos"
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("src.document_analyzer.utils.PdfReader") as reader:
+            reader.return_value.pages = [page]
+            path = os.path.join(tmp, "a.pdf")
+            with open(path, "wb") as f:
+                f.write(b"%PDF")
+            self.assertEqual(read_file(path), "Circuitos Elétricos")
+
+
 class TestSensitiveKinds(unittest.TestCase):
     def test_cpf_needs_valid_check_digits(self):
         self.assertEqual(utils_module.sensitive_kinds("CPF: 529.982.247-25"), {"cpf"})
