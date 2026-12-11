@@ -98,10 +98,14 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [ ] **Chunk and mean-pool instead of truncating at 512.** The next lever if
       clusters are still too coarse: embed each document in chunks and average,
       so page 3 counts as much as the letterhead. Real work, not tuning — only
-      do it if 512 tokens measurably isn't enough.
+      do it if 512 tokens measurably isn't enough. Measured 2026-12-11 on 134
+      real PDFs (syllabi, forms, exams, letterheaded documents): not needed.
+      The coarse result there (3 folders) came from the k vote, not the
+      embeddings - with k=10 the folders were coherent.
 - [ ] **Strip shared boilerplate before embedding.** The letterheads are
       near-identical across editais; IDF would kill them, dense embeddings
-      won't. Pairs with the item above; same "only if needed" caveat.
+      won't. Pairs with the item above; same "only if needed" caveat, and the
+      same 2026-12-11 measurement says not needed yet.
 - [x] **An outlier/`Misc` bucket.** KMeans forces every file into a cluster, so
       a one-off (a single `Currículo`) always gets glued to its nearest
       neighbours. Distance to centroid > mean + `--misc-threshold` std → `Misc`
@@ -137,10 +141,23 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
         (`Brazil_tools`);
       - filename repeated once instead of twice: changes 3 of 18 names, a wash.
       The real limits are noisy PDF text and that a good name is a summary.
+      Seen on 134 real PDFs (2026-12-11): names of people from signatures
+      (`Amadeu_paz_adriano` for insurance papers) and extraction debris
+      (`Oes_diferenciais` from "equações", `Circuitos_el´etricos` with a
+      spacing accent).
 - [x] **Calinski-Harabasz voted k=2 on nearly every real folder**, so the
       median collapsed to min(elbow, silhouette). It bit on the 68-file demo:
       k=4, adjusted Rand 0.35. Swapped for Davies-Bouldin (lower = better):
       k=10, ARI 0.85; the 32-file personal test folder chose k=9 either way.
+- [x] **Davies-Bouldin then did the same on real PDFs** (2026-12-11): on 134
+      PDFs from ~/Downloads it voted 2 and elbow 3 against silhouette's 10, so
+      the median made 3 folders, one of 61 unrelated files. k is now
+      silhouette alone (the other votes stay in `--report`). Measured at
+      max_k 10: PDFs 3 -> 10 coherent folders; demo unchanged (k=10, ARI
+      0.90); 1,971 license texts unchanged (all three voted 3); median of
+      elbow + silhouette gave 6 and demo ARI 0.79. Silhouette was still rising
+      at 10 on the PDFs, and with max_k 20 it took 20 (too fragmented, 21 in
+      Misc), so `--max-clusters` stays 10.
 - [x] **One-offs got glued to a cluster** (chess and origami joined the two
       football-rules texts). Misc now also takes documents with a negative
       silhouette (closer to another cluster than their own) and any document
@@ -201,11 +218,20 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       ones (uncentred vectors carry the language); KMeans with k = len(names)
       + clusters matched to names (`linear_sum_assignment`) got 0.89 (95%
       under the right name) in both - that's what ships.
-- [ ] **Text cache (skip reading unchanged files)** — measure first: the
-      "Read N entries in Xs" log vs the total on a big folder, second run.
-      It would put a plain-text copy of the documents in `~/.cache` (today
-      only vectors), and naming, CPF flags and language detection all need
-      the text, so it only pays if reading dominates warm runs.
+- [x] **Text cache for PDFs and images** (2026-12-11). Measured first: on a
+      re-run, reading was 13.8 of 20 s on 134 real PDFs but 6.6 of 121 s on
+      1,971 plain-text license files, so only the slow readers (pypdf, OCR)
+      are cached: text in the same sqlite file as the vectors (0600, 90 days,
+      `--no-cache`), keyed by the sha256 of the file's bytes. On the PDFs:
+      reading 10.0 s -> 0.1 s, the whole re-run 14.4 s -> 3.0 s. Matters most
+      for `--into` from cron, which reads the whole archive every run.
+- [ ] **Picking k and naming dominate big folders.** Re-run on 1,971 license
+      texts: reading 7 s, embedding 1.5 s (cache), picking k 56 s (11 s in a
+      later run on its own - time it again; 9 KMeans with `n_init=10`, plus
+      silhouette and Davies-Bouldin), naming 46 s (YAKE
+      on each cluster's concatenated text; one folder had 1,433 files). Leads:
+      `n_init`, and capping the text YAKE sees per cluster. Measure the
+      folder names before and after.
 - [ ] **Native desktop app** (decided 2026-12-11; reverses the "no desktop
       GUI" below). Toolkit not chosen yet. It needs embedding progress: today
       that is a tqdm bar on the terminal, which neither `--ui` nor an app can
