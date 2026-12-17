@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-audio = ["tinytag==2.3.2", "vosk==0.3.45"]
+audio = ["tinytag==2.3.2", "vosk==0.3.44"]  # 0.3.45 has no macOS wheel
 viz = ["matplotlib==3.11.2"]
 
 [project.scripts]

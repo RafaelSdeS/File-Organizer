@@ -10,7 +10,7 @@ chardet==7.5.1
 # Optional: enables audio file support (metadata + offline transcription).
 # Code degrades gracefully without these; transcription also needs ffmpeg on PATH.
 tinytag==2.3.2
-vosk==0.3.45
+vosk==0.3.44  # 0.3.45 has no macOS wheel
 
 # Optional: charts for --report.
 matplotlib==3.11.2
