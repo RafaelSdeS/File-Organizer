@@ -32,7 +32,7 @@ flowchart LR
     A["Files<br/>pdf · docx · pptx · odt · xlsx · rtf<br/>txt · md · csv · xml · audio · images"] --> B["Read text<br/>+ filename words"]
     B --> C["Embed (cached)<br/>multilingual-e5-small"]
     C --> D["Detect language,<br/>center per language"]
-    D --> E["Pick k<br/>elbow · silhouette · Davies-Bouldin"]
+    D --> E["Pick k<br/>silhouette"]
     E --> F["KMeans<br/>+ Misc for outliers"]
     F --> G["Name folders<br/>YAKE keywords"]
     G --> H["Move or copy<br/>+ undo manifest"]
@@ -179,16 +179,17 @@ exclude = ["*.log", "tmp_*"]
 
 ```python
 from document_analyzer import DocumentAnalyzer
+from document_analyzer.organize import organize_files
 
 analyzer = DocumentAnalyzer()  # same knobs as the CLI flags, e.g. lang="pt,en", depth=2
 folders = analyzer.analyze_directory("/path/to/documents")  # {folder: [files]}; into="/path" for --into
 analyzer.last_run["scores"]     # {file: similarity to its folder}
 analyzer.last_run["sensitive"]  # {file: ["cpf", "card"]}
-manifest = analyzer.organize_files(folders, source_dir="/path/to/documents",
-                                   target_dir="/path/to/organized", copy=False)
+manifest = organize_files(folders, source_dir="/path/to/documents",
+                          target_dir="/path/to/organized", copy=False)
 ```
 
-`organize_files` is a static method (`DocumentAnalyzer.organize_files(...)` needs no model). `analyze_directory` raises `ValueError`, `FileNotFoundError` or `PermissionError` for a bad path, and `RuntimeError` if embedding or clustering fails. A file that can't be read is logged and still clustered by its name.
+`organize_files` (in `document_analyzer.organize`) needs no model and returns the manifest path that `undo_organize` takes. `analyze_directory` raises `ValueError`, `FileNotFoundError` or `PermissionError` for a bad path, and `RuntimeError` if embedding or clustering fails. A file that can't be read is logged and still clustered by its name.
 
 ## Development
 

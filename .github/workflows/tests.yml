@@ -23,7 +23,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python -m unittest discover tests
+      # Linux runners have no display: xvfb-run gives test_app.py one (macOS and Windows have their own).
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python -m unittest discover tests
+      - if: runner.os != 'Linux'
+        run: python -m unittest discover tests
+      # The installed package, not the checkout the tests import as src.: entry point and package contents.
+      - run: pip install .
+      - run: organize-files --version
 
   # Runs the real embedding model on examples/demo (tests/test_quality.py).
   quality:

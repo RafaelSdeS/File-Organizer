@@ -36,4 +36,4 @@ RUN_QUALITY=1 python -m unittest tests.test_quality   # real model (~470 MB down
 - Patch names where they're looked up, with the `src.` prefix (`src/` is a package in a checkout). Example: `src.document_analyzer.analyzer.Embedder`.
 - Never touch real state: any test that analyzes or organizes patches `src.document_analyzer.organize.HISTORY_PATH` and `src.document_analyzer.analyzer.CACHE_PATH`. `TestDocumentAnalyzer.setUp` does both.
 - `test_main.py` mocks `main.DocumentAnalyzer` and `main.organize_files` in `setUp`. New analyzer knobs go in `NEW_KNOB_DEFAULTS`.
-- `test_app.py` needs Tk and a display, so headless CI skips it. `test_quality.py` runs only with `RUN_QUALITY=1`.
+- `test_app.py` needs Tk and a display; it skips without one (CI's Linux job runs it under `xvfb-run`). `test_quality.py` runs only with `RUN_QUALITY=1`.

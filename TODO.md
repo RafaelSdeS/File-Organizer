@@ -328,8 +328,9 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       ~130 MB vs ~900 MB. Batch 32 was 15% faster but peaked at 2.9 GB, so
       batch 8. The int8 model was 38% faster but 0.987 cosine: rejected.
       Lost: automatic CUDA (onnxruntime-gpu if ever needed).
-- [ ] **Benchmark against an LLM-per-file sorter** on the demo (ARI, time,
-      RAM, run-to-run stability) — for the README's "why this one" claim.
+- Not now (2026-12-17): **Benchmark against an LLM-per-file sorter** on
+  the demo (ARI, time, RAM, run-to-run stability) — for the README's "why
+  this one" claim.
 
 ## Housekeeping
 
@@ -347,6 +348,12 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       computes a suggested extraction length but is never called anywhere in the
       pipeline. Dead code; either use it or remove it. Deleted (no caller, no
       stated need to wire it in).
+- [x] **Small gaps (2026-12-17)**: the README's Python API example still
+      called `analyzer.organize_files` after the `organize.py` split; the
+      diagram said three votes pick k (silhouette alone does); CI never
+      installed the package (now `pip install .` + `organize-files
+      --version`) and skipped the app tests on Linux (now `xvfb-run`; macOS
+      and Windows already ran them); tinytag/vosk and the extras pinned.
 
 ## Explicitly not doing (considered, rejected — don't re-propose without new info)
 
