@@ -6,6 +6,7 @@ thread-safe), which hands its result back through a queue the window polls.
 The look is our own - ttk's clam theme, recoloured, light or dark - so it is
 the same on Windows, macOS and Linux.
 """
+import configparser
 import locale
 import logging
 import os
@@ -19,10 +20,13 @@ from statistics import fmean, pstdev
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .analyzer import MISC_FOLDER, read_content
-from .organize import organize_files, read_history, undo_organize
+from .organize import HISTORY_PATH, organize_files, read_history, undo_organize
 from .plan import parse_folders, validate_folders
 
 logger = logging.getLogger(__name__)
+
+# The theme last picked with the button; --theme and the config file win over it.
+THEME_PATH = os.path.join(os.path.dirname(HISTORY_PATH), "theme")
 
 # The files the user chose to leave where they are. A control character nobody
 # types, so never a real folder name (not NUL: Tk cuts strings there).
@@ -245,7 +249,16 @@ def _system_dark():
         if sys.platform == "darwin":
             command = ["defaults", "read", "-g", "AppleInterfaceStyle"]
             return "dark" in subprocess.run(command, capture_output=True, text=True, timeout=2).stdout.lower()
-        # ponytail: GNOME's setting (and GTK theme names); KDE and others use --theme dark.
+        if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+            # The window colour, not the scheme's name: dark schemes without
+            # "dark" in it (Nordic, Sweet) count too. Only on KDE, since other
+            # desktops can keep a stale kdeglobals around.
+            kde = configparser.ConfigParser(interpolation=None, strict=False)
+            kde.read(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kdeglobals"),
+                     encoding="utf-8")
+            r, g, b = (int(v) for v in kde["Colors:Window"]["BackgroundNormal"].split(",")[:3])
+            return 0.299 * r + 0.587 * g + 0.114 * b < 128
+        # ponytail: GNOME's setting (and GTK theme names); other desktops use --theme dark.
         for key in ("color-scheme", "gtk-theme"):
             command = ["gsettings", "get", "org.gnome.desktop.interface", key]
             if "dark" in subprocess.run(command, capture_output=True, text=True, timeout=2).stdout.lower():
@@ -361,6 +374,12 @@ class App(tk.Tk):
         self.copy_var.trace_add("write", lambda *_: self._update_apply())
         self.status_var, self.k_var, self.map_mode = tk.StringVar(), tk.IntVar(), tk.StringVar(value="blocks")
         self._build()
+        if theme not in PALETTES:  # no --theme: the one last picked with the button
+            try:
+                with open(THEME_PATH, encoding="utf-8") as f:
+                    theme = f.read().strip()
+            except OSError:
+                pass
         if theme not in PALETTES:
             theme = "dark" if _system_dark() else "light"
         self._apply_theme(theme)
@@ -631,6 +650,12 @@ class App(tk.Tk):
 
     def toggle_theme(self):
         self._apply_theme("light" if self.theme == "dark" else "dark")
+        try:
+            os.makedirs(os.path.dirname(THEME_PATH), exist_ok=True)
+            with open(THEME_PATH, "w", encoding="utf-8") as f:
+                f.write(self.theme)
+        except OSError as e:
+            logger.warning(f"Could not remember the theme in {THEME_PATH}: {e}")
 
     def _image(self, kind, score=None, weak=False):
         """Drawn images, cached until the theme changes."""

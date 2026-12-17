@@ -43,6 +43,7 @@ class TestApp(unittest.TestCase):
             # Run the background work at once, on this thread.
             patch.object(app_module.App, "_background", lambda self, work, done: done(work())),
             patch("src.document_analyzer.organize.HISTORY_PATH", os.path.join(self.source, "history.jsonl")),
+            patch.object(app_module, "THEME_PATH", os.path.join(self.source, "state", "theme")),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -128,9 +129,35 @@ class TestApp(unittest.TestCase):
         self.assertEqual((self.app.map.cget("background"), self.app.details.cget("background")), (dark, dark))
         self.assertTrue(self.app.tree.exists("f/a.txt"))  # re-rendered with the new colours
 
+    def test_the_theme_picked_with_the_button_is_remembered(self):
+        self.app.toggle_theme()
+        with patch.object(app_module, "_system_dark", return_value=False):
+            again = app_module.App(self.analyzer, theme="auto")
+            self.addCleanup(again.destroy)
+            self.assertEqual(again.theme, "dark")
+            explicit = app_module.App(self.analyzer, theme="light")  # --theme still wins
+            self.addCleanup(explicit.destroy)
+            self.assertEqual(explicit.theme, "light")
+
     def test_status_shows_the_pipelines_progress(self):
         logging.getLogger("src.document_analyzer.embed").info("Embedded 4 of 25...")
         self.assertEqual(self.app.progress.message, "Embedded 4 of 25...")
+
+
+@unittest.skipUnless(DISPLAY, "needs Tk to import the app")
+class TestSystemDark(unittest.TestCase):
+    def kde(self, background):
+        config = tempfile.TemporaryDirectory()
+        self.addCleanup(config.cleanup)
+        with open(os.path.join(config.name, "kdeglobals"), "w", encoding="utf-8") as f:
+            f.write(f"[General]\nColorScheme=Whatever\n\n[Colors:Window]\nBackgroundNormal={background}\n")
+        env = {"XDG_CURRENT_DESKTOP": "KDE", "XDG_CONFIG_HOME": config.name}
+        with patch.dict(os.environ, env), patch.object(app_module.sys, "platform", "linux"):
+            return app_module._system_dark()
+
+    def test_kde_follows_the_window_colour_not_the_scheme_name(self):
+        self.assertTrue(self.kde("32,35,38"))  # Breeze Dark
+        self.assertFalse(self.kde("239,240,241"))  # Breeze
 
 
 class TestSquarify(unittest.TestCase):

@@ -854,6 +854,13 @@ class DocumentAnalyzer:
         """YAKE's name for a cluster, or a local LLM's (--llm-names) given
         YAKE's keywords and the files nearest the cluster's centre."""
         keywords = self._extract_keywords(texts)
+        if embeddings is not None and len(keywords) > 2:  # with 2 or fewer, nothing to drop
+            # YAKE's candidates by closeness to the cluster's centre: a name
+            # (an author's, a signature's) carries no topic and sinks.
+            # ponytail: new keywords load the model even when every document
+            # was cached (1-2 s, e.g. --into from cron).
+            similarity = self._embed(keywords) @ embeddings.mean(axis=0)
+            keywords = [k for k, s in zip(keywords, similarity) if s >= similarity.mean()]
         # No fallback to the unfiltered name: on 2,000 license texts that
         # produced "Public_license_general/Public_license_general".
         name = _folder_name(keywords, taken)

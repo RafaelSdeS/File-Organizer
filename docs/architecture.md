@@ -27,7 +27,7 @@ How the code is laid out, for contributors. What the tool does for a user is in 
    - `folders=[names]`: N clusters, each named by `linear_sum_assignment` against the *uncentred* centres.
    - Otherwise `_cluster`: `_find_optimal_clusters` (silhouette picks k; elbow and Davies-Bouldin are only recorded for `--report`), then KMeans, then `_misc_labels` (far from the centroid, negative silhouette, or a cluster smaller than `min_files` → `-1` = `MISC_FOLDER`).
 6. **Name.** `_organize_clusters(paths, texts, labels, embeddings, depth, parent)`:
-   - `_cluster_name` → `_folder_name` (top-2 YAKE keywords, minus shared words and the parent's words; `Cluster_<n>` if nothing is left), or `_llm_folder_name` with `--llm-names`.
+   - `_cluster_name` drops the YAKE candidates whose embedding is less similar to the cluster's centre than the candidates' average (cached like the documents), then `_folder_name` takes the top 2, minus shared words and the parent's words (`Cluster_<n>` if nothing is left); or `_llm_folder_name` with `--llm-names`.
    - Two clusters with the same name merge.
    - With `depth > 1`, clusters of `SPLIT_MIN`+ files are re-clustered into `Parent/Child`, and their misfits stay in `Parent`.
    - `--spaced-names` changes `_` to spaces only in names made here, never in `--into`'s folders or the user's own.
@@ -70,7 +70,7 @@ Everything works on plain lists and numpy object arrays. pandas was removed beca
 **`app.py`**: `App(tk.Tk)`, a native window calling the analyzer directly (no server).
 - Analysis and Split run in `_background` threads; results come back through a `queue.Queue` that `_poll` drains with `after`, because Tk isn't thread-safe.
 - `_Progress` turns the package's INFO logs into the status line.
-- It uses its own light/dark theme on ttk `clam` (`PALETTES`, `_apply_theme`), on all OSes.
+- It uses its own light/dark theme on ttk `clam` (`PALETTES`, `_apply_theme`), on all OSes. Without `--theme`, it opens with the one last picked with the button (`THEME_PATH`, next to the history), else the system's (`_system_dark`).
 - It speaks Portuguese when the locale starts with `pt` (the `PT` dict + `t()`); pipeline messages stay English.
 - The map is a squarified treemap (`_squarify`) or t-SNE dots (`report.tsne_xy`).
 

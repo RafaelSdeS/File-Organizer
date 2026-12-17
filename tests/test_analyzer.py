@@ -820,6 +820,15 @@ class TestRoadmapFeatures(unittest.TestCase):
         self.assertEqual({k: len(v) for k, v in result.items()},
                          {"Space/Planets": 10, "Space/Stars": 9, "Space": 1, "Other": 2})
 
+    def test_keywords_far_from_the_cluster_centre_dont_name_it(self):
+        # A signature's name tops YAKE's list but carries no topic.
+        vectors = {"amadeu paz adriano": [0.0, 1.0], "seguro vida": [1.0, 0.0], "apolice": [0.9, 0.1]}
+        self.mock_model.encode.side_effect = lambda texts: np.array([vectors[t.removeprefix("query: ")] for t in texts])
+        self.mock_kw_extractor.extract_keywords.return_value = [(k, 0.1) for k in vectors]
+        files = ["a.pdf", "b.pdf"]
+        name = self.analyzer._cluster_name(files, files, np.array([[1.0, 0.1], [0.9, 0.0]]), set())
+        self.assertEqual(name, "Seguro_vida_apolice")
+
     def test_subfolder_never_repeats_its_parent_name(self):
         # The top keywords only repeat the parent's words: use the next one...
         self.assertEqual(_folder_name(["public license", "license general", "gnu tools"], {"public", "license", "general"}), "Gnu_tools")

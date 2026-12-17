@@ -142,10 +142,26 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       - filename repeated once instead of twice: changes 3 of 18 names, a wash.
       The real limits are noisy PDF text and that a good name is a summary.
       Seen on 134 real PDFs (2026-12-11): names of people from signatures
-      (`Amadeu_paz_adriano` for insurance papers) - still open; and LaTeX
+      (`Amadeu_paz_adriano` for insurance papers) - see 2026-12-17 below; and LaTeX
       PDFs' spacing accents (`Oes_diferenciais`, `Circuitos_el´etricos`) -
       fixed: `utils._join_spacing_accents`, and `_folder_name` compares words
       without accents (`Circuitos_eletricos_elétricos` -> `Circuitos_eletricos`).
+      2026-12-17, on 438 real documents (a flat copy of every PDF/Office
+      file in ~/Downloads and ~/Documents, 11 folders) and the demo, same
+      folders either way, only names change:
+      - YAKE's 5 candidates **re-ranked** by cosine to the cluster centre:
+        fixed the person name (`Correct_terms_thørväld_group`, the ACM
+        template's fictional author -> `Paper_acm`), but the demo got
+        `Stock_exchanges_exchange` and `Queijo_feijoada`. Rejected.
+      - Candidates less similar than their **average dropped**, YAKE's
+        order kept - ships (`_cluster_name`): `Acm_paper`, `Aula_cos` ->
+        `Informática_aplicada`, `Dsp_gops` -> `Gops_winograd`,
+        `Circuitos_elétricos_aula_referências` -> `Circuitos_elétricos`;
+        worse: `United_nations_office` -> `Sahel_states_sahelian`, and a
+        letterhead's city joins `Habilitação_engenharia_porto_alegre`. Demo:
+        `Bach_bio_piano` -> `Piano_orquestra`, `Acarajé_brasil` ->
+        `Acarajé_feijoada`, the rest a wash (`Solar_system_jupiter`). Naming
+        5.3 -> 6.6 s on the 438 (the keywords' embeddings; cached after).
 - [x] **Calinski-Harabasz voted k=2 on nearly every real folder**, so the
       median collapsed to min(elbow, silhouette). It bit on the 68-file demo:
       k=4, adjusted Rand 0.35. Swapped for Davies-Bouldin (lower = better):
@@ -252,8 +268,11 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       folders, right-click menu, fit bars in the list, and a WizTree-like
       map of blocks (squarified treemap by bytes) beside the t-SNE dots.
       Still open: dropping files from the file manager onto the window
-      (Tk needs `tkdnd`, a new dependency); remembering the theme picked
-      with the button (`--theme`/config covers it); dark mode on KDE.
+      (Tk needs `tkdnd`, a new dependency; the folder picker covers it).
+      Done 2026-12-17: the theme picked with the button is remembered
+      (`~/.local/state/file-organizer/theme`; `--theme`/config still win),
+      and on KDE dark follows `kdeglobals`' window colour, not the scheme's
+      name.
 - Not doing: grouping numbered series (`aula01..aula12`) — no folder has
   shown them split yet; CLI messages in Portuguese — the README is English.
 

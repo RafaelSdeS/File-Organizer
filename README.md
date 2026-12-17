@@ -10,20 +10,20 @@ Why this and not an LLM that sorts file by file? It looks at the whole folder at
 
 ```
 examples/demo/
-├── Acarajé_brasil/                  (8)  feijoada, coxinha, churrasco, receita pao de queijo, …
-├── Bach_bio_piano/                  (8)  bach_bio, mozart, violino, symphony, opera, …
-├── Buenos_aires_city/               (8)  rio de janeiro, lisbon_trip, paris - roteiro, tokyo, …
-├── Redes_neurais_gradient_descent/  (8)  redes neurais, gradient_descent, svm, transformers-notes, …
-├── Virus_influenza/                 (8)  vacinas, flu_notes, antibiotics, sistema imune, …
-├── Solar_system/                    (7)  sistema_solar, mars - overview, lua, supernova, …
-├── World_cup_fifa/                  (6)  copa-do-mundo, pele, flamengo, fifa, …
-├── Inflation_targeting_interest/    (6)  inflacao, juros, compound_interest, central-bank, PIB, …
-├── Penalty_kick/                    (3)  penalty_kick, regra do impedimento, xadrez
-├── Stock_exchange/                  (2)  stock market basics, bolsa de valores
-└── Misc/                            (4)  apicultura, knitting, origami, buraco-negro
+├── Acarajé_feijoada/                  (8)  feijoada, coxinha, churrasco, receita pao de queijo, …
+├── Piano_orquestra/                   (8)  bach_bio, mozart, violino, symphony, opera, …
+├── Buenos_aires_cidade/               (8)  rio de janeiro, lisbon_trip, paris - roteiro, tokyo, …
+├── Redes_neurais_gradient_descent/    (8)  redes neurais, gradient_descent, svm, transformers-notes, …
+├── Virus_vaccination/                 (8)  vacinas, flu_notes, antibiotics, sistema imune, …
+├── Solar_system_jupiter/              (7)  sistema_solar, mars - overview, lua, supernova, …
+├── World_cup_fifa/                    (6)  copa-do-mundo, pele, flamengo, fifa, …
+├── Inflation_targeting_central_bank/  (6)  inflacao, juros, compound_interest, central-bank, PIB, …
+├── Penalty_kick/                      (3)  penalty_kick, regra do impedimento, xadrez
+├── Stock_exchange_market/             (2)  stock market basics, bolsa de valores
+└── Misc/                              (4)  apicultura, knitting, origami, buraco-negro
 ```
 
-The languages are detected on their own, and each folder mixes both: `redes neurais` (pt) sits next to `gradient_descent` (en). Five of the eight topics come out complete. Football and economics split into sensible sub-topics (clubs and cups vs. rules; stock markets vs. interest and inflation). Three of the four one-offs go to `Misc`; chess joins the football rules, which is at least about game rules. One astronomy text also lands in `Misc`. Agreement with the true topics is 0.90 (adjusted Rand index, 1.0 = perfect). Folder names are the clusters' top keywords, so some are better than others (`Bach_bio_piano`).
+The languages are detected on their own, and each folder mixes both: `redes neurais` (pt) sits next to `gradient_descent` (en). Five of the eight topics come out complete. Football and economics split into sensible sub-topics (clubs and cups vs. rules; stock markets vs. interest and inflation). Three of the four one-offs go to `Misc`; chess joins the football rules, which is at least about game rules. One astronomy text also lands in `Misc`. Agreement with the true topics is 0.90 (adjusted Rand index, 1.0 = perfect). Folder names are the clusters' top keywords, so some are better than others (`Solar_system_jupiter`).
 
 ## How it works
 
@@ -43,7 +43,7 @@ flowchart LR
 3. **Center per language.** Multilingual models still encode *which language* a text is in, strongly enough that a mixed folder would otherwise split by language instead of topic. Each document's language is detected from its stopwords (English, Portuguese, Spanish, French, German, Italian or Dutch), and that language's average vector is subtracted. On the demo's 64 topic texts, agreement with the true topics goes from 0.34 to 1.00.
 4. **Pick k.** KMeans is run for every k up to `--max-clusters`, and the k with the best silhouette (how much closer documents are to their own cluster than to the next one) wins.
 5. **Cluster.** KMeans runs with that k. A document goes to `Misc` instead if it is unusually far from its cluster's centre, closer to another cluster than to its own, or left alone in a cluster.
-6. **Name and move.** Each folder is named from its top YAKE keywords. Files are moved (or copied, with `--copy`), and every move is recorded in a manifest that `--undo` replays in reverse.
+6. **Name and move.** Each folder is named from its top YAKE keywords, leaving out those less similar to the folder's content than the average candidate, so an author's name printed on every file doesn't name the folder. Files are moved (or copied, with `--copy`), and every move is recorded in a manifest that `--undo` replays in reverse.
 
 ### Seeing a run: `--report`
 
@@ -111,7 +111,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--into DIR` | File documents into the subfolders `DIR` already has, when they fit; the rest get new folders in `DIR` |
 | `--plan FILE` / `--apply FILE` | Write the proposal as an editable text file instead of moving; apply a (hand-edited) plan |
 | `--depth N` | `2` or more splits folders of 20+ files into subfolders (default `1`) |
-| `--llm-names MODEL` | Name folders with a model on a local [Ollama](https://ollama.com) server, one request per folder (default off: keyword names). With `qwen2.5:1.5b`, 7 of the demo's 10 names were better than the keyword ones (`Classical_Music` for `Bach_bio_piano`) and 2 worse |
+| `--llm-names MODEL` | Name folders with a model on a local [Ollama](https://ollama.com) server, one request per folder (default off: keyword names). With `qwen2.5:1.5b`, 7 of the demo's 10 names were better than the keyword ones of v0.4.1 (`Classical_Music` for `Bach_bio_piano`) and 2 worse |
 | `--no-cache` | Don't read or write the cache (embeddings, and the text of PDFs and images) |
 | `--report DIR` | Save the three charts above for this run (needs `[viz]`) |
 | `--misc-threshold N` | Send to `Misc` documents more than mean + N std from their cluster centre, closer to another cluster, or alone in one; `0` disables `Misc` (default `2.0`) |
@@ -139,7 +139,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 
 Drag files onto another folder, or right-click for Move to, Open file, Rename, Split and New folder (also in the bar above the list). Double-click a file to open it, a folder to rename it. The panel on the right shows the start of the selected file's text. The buttons next to "Number of folders" try another of the suggested numbers. The Apply button says what it will do ("Move 68 files"), and History lists past runs with an Undo button.
 
-Light or dark follows the system (Windows, macOS, GNOME), or set `--theme light` / `--theme dark` (or `theme = "dark"` in the config file); the button in the corner switches it for the session. The window speaks Portuguese on a Portuguese system, and the flags and the config file apply to it as to the command line.
+Light or dark follows the system (Windows, macOS, GNOME, KDE), or set `--theme light` / `--theme dark` (or `theme = "dark"` in the config file). The button in the corner switches it, and the app remembers the choice until you switch again (`--theme` and the config file still win; delete `~/.local/state/file-organizer/theme` to follow the system again). The window speaks Portuguese on a Portuguese system, and the flags and the config file apply to it as to the command line.
 
 It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install python3-tk`), so nothing else to install and no port or browser involved. On Windows `file-organizer` opens without a console window. On Linux, `cp examples/file-organizer.desktop ~/.local/share/applications/` puts it in the applications menu.
 
