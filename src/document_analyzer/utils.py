@@ -1,8 +1,10 @@
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
+import csv
 import fnmatch
 import functools
 import html.parser
+import io
 import logging
 import os
 import re
@@ -33,6 +35,13 @@ TESSERACT = shutil.which("tesseract")
 TESSERACT_LANGS = {"en": "eng", "pt": "por", "es": "spa", "fr": "fra", "de": "deu", "it": "ita", "nl": "nld"}
 # Less than this from an image is noise (a photo, a logo), not a document.
 OCR_MIN_CHARS = 20
+# Words tesseract is less sure of than this are dropped, and an image where
+# they are the majority is noise. On a real Downloads, a camera photo and a
+# scanned handwritten page had a median word confidence of 35-40 (0-20% of
+# words at 60+), and their junk ("ne i a a dd dá yO FF") put the photo in
+# a folder of personal documents; screenshots, receipts, IDs and
+# certificates had 91-96 (72-100%). Anything from 50 to 85 tells them apart.
+OCR_MIN_CONF = 60
 
 
 @functools.lru_cache(maxsize=None)
@@ -45,13 +54,22 @@ def _ocr_langs():
 
 
 def ocr_image(path):
-    """Text tesseract reads in an image, or None (no tesseract, or too little
-    text for it to be a document)."""
+    """Text tesseract reads in an image, one line per line, keeping the
+    words it is OCR_MIN_CONF sure of; None without tesseract, when those are
+    under half the words (a photo), or with too little text for a document."""
     if not TESSERACT:
         return None
-    result = subprocess.run([TESSERACT, path, "stdout", "-l", _ocr_langs()],
+    result = subprocess.run([TESSERACT, path, "stdout", "-l", _ocr_langs(), "tsv"],
                             capture_output=True, encoding="utf-8", errors="replace", timeout=300)
-    text = result.stdout.strip()
+    words = [row for row in csv.DictReader(io.StringIO(result.stdout), delimiter="\t", quoting=csv.QUOTE_NONE)
+             if row.get("level") == "5" and (row.get("text") or "").strip()]
+    sure = [row for row in words if float(row["conf"]) >= OCR_MIN_CONF]
+    if len(sure) * 2 < len(words):
+        return None
+    lines = {}
+    for row in sure:
+        lines.setdefault((row["page_num"], row["block_num"], row["par_num"], row["line_num"]), []).append(row["text"].strip())
+    text = "\n".join(" ".join(line) for line in lines.values())
     return text if len(text) >= OCR_MIN_CHARS else None
 
 

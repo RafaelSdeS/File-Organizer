@@ -398,6 +398,19 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       in the OCR text was flagged; 0.3-0.5 s per file with all 7 languages.
       CCITT decoding needs Pillow (comes with `[viz]`); without it OCR of
       that PDF is skipped. JBIG2 untested.
+      2026-12-19, tesseract 5.3.4 (apt, por+eng) on a real 185-file
+      Downloads: entries without text 31 -> 11, first run 36 s, then 4 s
+      from the cache. Moodle screenshots, Pix receipts, an ID card and
+      certificates read well; a camera photo and a handwritten scan came
+      out as junk ("ne i a a dd dá yO FF") that put the photo among personal
+      documents. Word confidence (tsv) splits them: median 35-40 (0-20% of
+      words at 60+) for the junk, 91-96 (72-100%) for documents. Now only
+      words at 60+ are kept and an image where they are under half is
+      noise: 4 junk entries -> no text (11 -> 15), the rest unchanged. The
+      certificate's "® . : é |" stays (tesseract was sure of those).
+      Removing the junk from 4 files moved that folder's top level from k=10
+      to 9 (silhouette 0.071): Misc 46 -> 18, most of it now a mixed folder
+      ("Define_acer_wmid") - on weak structure the top level is unstable.
 - [x] **Flag sensitive documents** (CPF with check digits, cards with Luhn
       and a 2-6 first digit; not CNPJ - every letterhead has one). Flag only.
 - [x] **Folder names from a local LLM**, one call per cluster, Ollama on

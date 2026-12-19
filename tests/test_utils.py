@@ -283,17 +283,29 @@ class TestOcr(unittest.TestCase):
             self.assertIsNone(utils_module.ocr_image("scan.png"))
             self.assertEqual(utils_module._ocr_pdf(MagicMock()), "")
 
+    @staticmethod
+    def _tsv(*words):
+        """tesseract's tsv output: (line, conf, text) per word, after a page row."""
+        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
+        rows = ["1\t1\t0\t0\t0\t0\t0\t0\t800\t600\t-1\t"]
+        rows += [f"5\t1\t1\t1\t{line}\t{i}\t0\t0\t10\t10\t{conf}\t{text}" for i, (line, conf, text) in enumerate(words)]
+        return MagicMock(stdout="\n".join([header, *rows]) + "\n")
+
     def test_ocr_image_runs_tesseract_and_drops_noise(self):
         utils_module._ocr_langs.cache_clear()
         self.addCleanup(utils_module._ocr_langs.cache_clear)
         langs = MagicMock(stdout="List of available languages (3):\neng\npor\nosd\n")
+        document = self._tsv((1, 96.2, "Nota"), (1, 95.0, "fiscal"), (1, 12.0, "®"), (2, 91.5, "eletrônica"), (2, 88.0, "nº 123"))
         with patch.object(utils_module, "TESSERACT", "/usr/bin/tesseract"), \
-             patch.object(utils_module.subprocess, "run", side_effect=[langs, MagicMock(stdout=" Nota fiscal eletrônica nº 123 \n")]) as run:
-            self.assertEqual(utils_module.ocr_image("scan.png"), "Nota fiscal eletrônica nº 123")
-        self.assertEqual(run.call_args.args[0], ["/usr/bin/tesseract", "scan.png", "stdout", "-l", "eng+por"])
-        with patch.object(utils_module, "TESSERACT", "/usr/bin/tesseract"), \
-             patch.object(utils_module.subprocess, "run", return_value=MagicMock(stdout="~ |")):
-            self.assertIsNone(utils_module.ocr_image("photo.jpg"))  # a photo, not a document
+             patch.object(utils_module.subprocess, "run", side_effect=[langs, document]) as run:
+            self.assertEqual(utils_module.ocr_image("scan.png"), "Nota fiscal\neletrônica nº 123")  # the unsure "®" dropped
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/tesseract", "scan.png", "stdout", "-l", "eng+por", "tsv"])
+        # A photo: tesseract finds "words", but is unsure of most of them.
+        photo = self._tsv((1, 39.9, "ne"), (1, 35.0, "dd"), (1, 41.0, "dá"), (2, 72.0, "yO"), (2, 30.0, "FF OO te"))
+        for stdout in (photo, self._tsv((1, 96.0, "~ |"))):  # ...or too little text
+            with patch.object(utils_module, "TESSERACT", "/usr/bin/tesseract"), \
+                 patch.object(utils_module.subprocess, "run", return_value=stdout):
+                self.assertIsNone(utils_module.ocr_image("photo.jpg"))
 
     def test_scanned_pdf_falls_back_to_ocr_of_page_images(self):
         page = MagicMock()
