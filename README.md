@@ -77,7 +77,7 @@ The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.000
 Requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
 
 ```bash
-pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.7.0"   # [viz,audio] for audio and video too
+pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.8.0"   # [viz,audio] for audio and video too
 ```
 
 To work on it, from a checkout, in a virtual environment:
