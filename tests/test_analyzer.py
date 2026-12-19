@@ -766,6 +766,20 @@ class TestRoadmapFeatures(unittest.TestCase):
             self.analyzer.analyze_directory(str(src))
             self.assertEqual(read.call_count, 9)
 
+    def test_speech_is_transcribed_once_per_file(self):
+        """Audio and video go through the text cache too: transcribing is the
+        slowest reader."""
+        src = self.root / "src"
+        src.mkdir()
+        (src / "talk.webm").write_bytes(b"\x1aE\xdf\xa3" * 1000)
+        (src / "notes.txt").write_text("notes")
+        self.mock_model.encode.side_effect = lambda texts, **kw: np.random.default_rng(len(texts)).random((len(texts), 4))
+        self.mock_kw_extractor.extract_keywords.return_value = [("topic", 0.5)]
+        with patch("src.document_analyzer.analyzer.read_audio_metadata", return_value="spoken words") as speech:
+            self.analyzer.analyze_directory(str(src))
+            self.analyzer.analyze_directory(str(src))
+        speech.assert_called_once()
+
     @unittest.skipIf(os.name == "nt", "POSIX permissions")
     def test_cache_file_is_private(self):
         from src.document_analyzer import analyzer as analyzer_module
@@ -916,17 +930,20 @@ class TestLanguageCentering(unittest.TestCase):
         self.assertGreater(cos(centred, a_pt, a_en), cos(centred, a_pt, b_pt))
         np.testing.assert_allclose(np.linalg.norm(centred, axis=1), 1.0)
 
-    def test_single_language_left_unchanged(self):
-        emb = np.random.default_rng(0).random((4, 3))
-        same = _center_by_language(emb, np.array(["pt", "pt", "pt", "en"]))
-        self.assertIs(same, emb)
+    def test_single_language_is_centred_on_the_folder_mean(self):
+        emb = np.random.default_rng(0).random((4, 3)) + 5  # a large shared part, like e5's
+        centred = _center_by_language(emb, np.array(["pt", "pt", "pt", "en"]))
+        np.testing.assert_allclose(np.linalg.norm(centred, axis=1), 1.0)
+        self.assertLess(np.linalg.norm(centred.mean(axis=0)), 0.5)  # was ~1: every vector alike
 
 
 class TestStopwords(unittest.TestCase):
     """Uses the real yake.KeywordExtractor, unlike TestDocumentAnalyzer."""
 
-    def test_single_language_defers_to_yake(self):
-        self.assertIsNone(_stopwords(["pt"]))
+    def test_single_language_gets_yakes_list_and_spoken_words(self):
+        words = _stopwords(["pt"])
+        self.assertIn("para", words)   # YAKE's
+        self.assertIn("então", words)  # speech: YAKE's list lacks it
 
     def test_unions_both_languages(self):
         merged = _stopwords(["pt", "en"])

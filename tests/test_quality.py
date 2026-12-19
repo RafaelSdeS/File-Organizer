@@ -11,6 +11,7 @@ analyzer and organizing the demo must not touch the network at all.
 """
 import csv
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -26,6 +27,10 @@ TOPICS = os.path.join(ROOT, "examples", "demo_topics.tsv")
 # Set just below the measured value, so it fails on a real regression but
 # not on numeric noise across platforms.
 ARI_FLOOR = 0.8
+# The demo's files of one language only, measured 0.777 pt and 0.989 en.
+# Before such folders were centred on their own mean (_center_by_language),
+# pt scored ~0.67 and en ~0.92.
+SINGLE_LANGUAGE_FLOORS = {"pt": 0.75, "en": 0.95}
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
@@ -100,6 +105,22 @@ class TestDemoQuality(unittest.TestCase):
             if len(paths) >= 4:
                 languages = {self.truth[p]["language"] for p in paths}
                 self.assertEqual(languages, {"pt", "en"}, f"{folder} is monolingual: {paths}")
+
+    def test_single_language_folders_match_topics(self):
+        from sklearn.metrics import adjusted_rand_score
+        from src.document_analyzer.analyzer import DocumentAnalyzer
+
+        cache = patch("src.document_analyzer.analyzer.CACHE_PATH", os.path.join(self.cache_dir.name, "cache.sqlite"))
+        for lang, floor in SINGLE_LANGUAGE_FLOORS.items():
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory() as folder, cache:
+                files = sorted(f for f, row in self.truth.items() if row["language"] == lang)
+                for f in files:
+                    shutil.copy(os.path.join(DEMO, f), folder)
+                folders = DocumentAnalyzer().analyze_directory(folder)
+                folder_of = {path: name for name, paths in folders.items() for path in paths}
+                topics = [self.truth[f]["topic"] if self.truth[f]["topic"] != "one-off" else f for f in files]
+                ari = adjusted_rand_score(topics, [folder_of[f] for f in files])
+                self.assertGreaterEqual(ari, floor, f"folders: {folders}")
 
     def test_report_renders(self):
         from src.document_analyzer.report import save_report

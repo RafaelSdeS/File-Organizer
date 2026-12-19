@@ -232,6 +232,7 @@ class TestAudioMetadata(unittest.TestCase):
             with patch("src.document_analyzer.utils._whisper_model", return_value=model):
                 self.assertEqual(read_audio_metadata(path), "Aula de cálculo olá mundo")
         self.assertEqual(len(model.transcribe.call_args.args[0]), 60 * 16000)
+        self.assertEqual(model.transcribe.call_args.kwargs["temperature"], 0)  # same text every run
 
 
 class TestOcr(unittest.TestCase):

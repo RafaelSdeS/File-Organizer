@@ -327,12 +327,7 @@ _TAGS = ("title", "artist", "album", "genre", "composer")
 _whisper = None
 # None: detected per file. With one --lang code the analyzer sets it, which
 # helps short clips: a 9 s microphone test was taken for English (p 0.31).
-_speech_language = None
-
-
-def set_transcription_language(lang_code):
-    global _speech_language
-    _speech_language = lang_code
+speech_language = None
 
 
 def _whisper_model():
@@ -385,7 +380,10 @@ def read_audio_metadata(file_path):
     if samples:
         pcm = np.concatenate(samples)[:wanted].astype(np.float32) / 32768
         # vad_filter drops silence and music, where Whisper invents sentences.
-        segments, info = _whisper_model().transcribe(pcm, language=_speech_language, vad_filter=True)
+        # temperature=0: no random retries on hard audio, which gave a 9 s
+        # microphone test 4 different texts in 4 runs (and the folders with it).
+        segments, info = _whisper_model().transcribe(pcm, language=speech_language, temperature=0,
+                                                     vad_filter=True)
         parts += [segment.text.strip() for segment in segments]
         logger.debug(f"Speech in {file_path}: {info.language} ({info.language_probability:.2f})")
     return " ".join(part for part in parts if part) or None

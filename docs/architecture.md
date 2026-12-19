@@ -13,28 +13,28 @@ How the code is laid out, for contributors. What the tool does for a user is in 
      - folders holding `ORGANIZED_MARKER` (a previous run's output);
      - `--into`'s folders.
    - `read_content(path, db)` picks the reader by extension and returns `None` for anything else. It also returns `None` on a read failure, after one warning; such a file is clustered by name only.
-   - The text of PDFs and images is cached under a hash of the file's bytes (`_text_key`). The cache connection (`self._text_db`) is open only during the scan and closed in a `finally`.
+   - The text of PDFs, images, audio and video is cached (`_text_key`): under a hash of the file's bytes, or for audio and video of its size, first and last MiB plus the speech settings. The cache connection (`self._text_db`) is open only during the scan and closed in a `finally`.
 2. **Text.** `utils.create_weighted_text`: the name's words `path_weight` times, then the content (`None` → the name only).
 3. **Embed.** `_embed`: cached in sqlite (`CACHE_PATH`, table `docs`).
    - The key includes the model revision and the prefixed text, so it survives moves and never needs invalidation.
    - Rows older than 90 days are dropped, and the file is chmod 0600.
    - Cache errors only warn; `--no-cache` bypasses both caches.
    - The model loads lazily (`model` property → `_load_model`, `local_files_only=True` first: otherwise huggingface_hub phones home on every load). `HF_HUB_DISABLE_TELEMETRY` is set at the top of `analyzer.py`, before `.embed` imports huggingface_hub, which reads it at import.
-4. **Centre by language.** `_detect_languages` (stopword counts among `AUTO_LANGS` or `--lang`'s list) → `_center_by_language`. Without it, a pt+en folder clusters by language instead of by topic.
+4. **Centre by language.** `_detect_languages` (stopword counts among `AUTO_LANGS` or `--lang`'s list) → `_center_by_language`. Without it, a pt+en folder clusters by language instead of by topic. A folder with fewer than two languages is centred on its own mean, which also sharpens its topics and the naming filter.
 5. **Group.**
    - `--into` (`_assign_to_folders`): each document goes to the nearest archive-folder prototype within mean + `misc_threshold`·std. The leftovers are clustered; fewer than 3 leftovers go to Misc.
    - `folders=int` (`--folders N`): exactly N clusters, no Misc.
    - `folders=[names]`: N clusters, each named by `linear_sum_assignment` against the *uncentred* centres.
    - Otherwise `_cluster`: `_find_optimal_clusters` (silhouette picks k; elbow and Davies-Bouldin are only recorded for `--report`), then KMeans, then `_misc_labels` (far from the centroid, negative silhouette, or a cluster smaller than `min_files` → `-1` = `MISC_FOLDER`).
 6. **Name.** `_organize_clusters(paths, texts, labels, embeddings, depth, parent)`:
-   - `_cluster_name` drops the YAKE candidates whose embedding is less similar to the cluster's centre than the candidates' average (cached like the documents), then `_folder_name` takes the top 2, minus shared words and the parent's words (`Cluster_<n>` if nothing is left); or `_llm_folder_name` with `--llm-names`.
+   - `_cluster_name` drops the YAKE candidates whose embedding is less similar to the cluster's centre than the candidates' average (cached like the documents; YAKE gets `_stopwords`: its lists for the folder's languages plus `SPOKEN_STOPWORDS`, used only for names, never for language detection), then `_folder_name` takes the top 2, minus shared words and the parent's words (`Cluster_<n>` if nothing is left); or `_llm_folder_name` with `--llm-names`.
    - Two clusters with the same name merge.
    - With `depth > 1`, clusters of `SPLIT_MIN`+ files are re-clustered into `Parent/Child`, and their misfits stay in `Parent`.
    - `--spaced-names` changes `_` to spaces only in names made here, never in `--into`'s folders or the user's own.
 7. **Finish.**
    - `_keep_stems_together` keeps `report.pdf` and `report.docx` together.
    - `sensitive_kinds` flags CPF and card numbers.
-   - `self.last_run` stores `paths`, `texts`, `embeddings`, `k_scores`, `scores` (cosine to the folder centre) and `sensitive`; `report.py`, the plan file and the app read it.
+   - `self.last_run` stores `paths`, `texts`, `contents` (what was read, for the app's preview: nothing is read twice), `embeddings`, `k_scores`, `scores` (cosine to the folder centre) and `sensitive`; `report.py`, the plan file and the app read it.
 
 `split_folder(name, files)` is the app's Split: it re-clusters part of `last_run` into `name/Child` folders.
 

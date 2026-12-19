@@ -19,7 +19,7 @@ import tkinter.font as tkfont
 from statistics import fmean, pstdev
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .analyzer import MISC_FOLDER, read_content
+from .analyzer import MISC_FOLDER
 from .organize import HISTORY_PATH, organize_files, read_history, undo_organize
 from .plan import parse_folders, validate_folders
 
@@ -352,7 +352,7 @@ class App(tk.Tk):
                 pass
         super().__init__(className="file-organizer")  # WM_CLASS, matched by the .desktop file
         self.analyzer, self.target_dir = analyzer, target_dir
-        self.plan = None  # the last analysis: folders, scores, sizes, sensitive, map, source, target, suggest
+        self.plan = None  # the last analysis: folders, scores, sizes, sensitive, contents, map, source, target, suggest
         self.left, self.previews, self.suggest = [], {}, None
         self.jobs, self.busy = queue.Queue(), False
         self.drag, self.hovered, self.map_items, self.images, self.popup = None, None, {}, {}, None
@@ -770,6 +770,7 @@ class App(tk.Tk):
             "scores": dict(last_run["scores"]),
             "sizes": {f: _disk_size(os.path.join(source, f)) for files in structure.values() for f in files},
             "sensitive": last_run["sensitive"],
+            "contents": dict(zip(last_run["paths"], last_run["contents"])),  # the preview: never read twice
             "map": _map_points(last_run["paths"], last_run["embeddings"]),
             "source": source,
             "target": into or self.target_dir or source,
@@ -1065,9 +1066,7 @@ class App(tk.Tk):
 
     def _preview(self, file):
         if file not in self.previews:
-            # ponytail: read on the Tk thread: quick for text (READ_CHARS), but a video's
-            # first minute of speech takes 0.5-2 s (not cached); _background if that bites.
-            content = read_content(os.path.join(self.plan["source"], file))
+            content = self.plan["contents"].get(file)
             self.previews[file] = (content or "")[:600] or t("(no text: grouped by its name only)")
         return self.previews[file]
 

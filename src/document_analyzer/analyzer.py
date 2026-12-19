@@ -20,8 +20,9 @@ import logging
 
 from .embed import Embedder
 from .organize import ORGANIZED_MARKER
+from . import utils
 from .utils import (AUDIO_FILES, IMAGE_FILES, READABLE_FILES, TESSERACT, create_weighted_text, ocr_image, read_audio_metadata,
-                    read_file, sensitive_kinds, set_transcription_language)
+                    read_file, sensitive_kinds)
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,22 @@ READ_CHARS = 5000
 # are the common ones, which keeps close pairs like pt/gl or no/da out).
 AUTO_LANGS = ["en", "pt", "es", "fr", "de", "it", "nl"]
 
+# Words of speech that YAKE's lists lack: transcribed screen recordings were
+# named "Então_básicas_deles"; with these, "Vetor_algoritmos_implementados",
+# and the demo and a real 185-file folder kept every name. Only for names:
+# added to language detection too, they moved files between folders.
+SPOKEN_STOPWORDS = {
+    # pt
+    "então", "entao", "deles", "delas", "dele", "dela", "gente", "né", "ne", "tipo", "tá", "ta", "aí",
+    "daí", "beleza", "okay", "ok", "pra", "pro", "tô", "cara", "bom", "sim", "aqui", "vamos", "coisa",
+    "coisas", "obrigado", "obrigada",
+    # en
+    "um", "uh", "yeah", "gonna", "wanna", "kinda", "like", "so", "right", "well", "actually",
+    "basically", "thing", "things",
+    # Only measured words: other languages' fillers, unmeasured, broke
+    # "Buenos_aires" - YAKE drops a final s, so "Buenos" matched "bueno".
+}
+
 # Known-noise directory/file names that aren't already caught by the
 # hidden-entry (dot-prefix) check - e.g. .git, .DS_Store are dotfiles already.
 DEFAULT_SKIP_NAMES = {"__pycache__", "node_modules"}
@@ -80,15 +97,11 @@ def _stopword_sets(langs):
 
 
 def _stopwords(langs):
-    """Union of YAKE's bundled stopword lists, for mixed-language directories.
-
-    YAKE only takes one `lan`, so a pt+en directory always had the wrong
-    stopwords for half its files. Returns None (= let YAKE load its own) for
-    a single language.
+    """Stopwords for naming folders: the union of YAKE's bundled lists (YAKE
+    only takes one `lan`, so a pt+en directory always had the wrong
+    stopwords for half its files) plus SPOKEN_STOPWORDS.
     """
-    if len(langs) < 2:
-        return None
-    return set().union(*_stopword_sets(langs).values())
+    return set().union(*_stopword_sets(langs).values()) | SPOKEN_STOPWORDS
 
 
 def _detect_languages(texts, stopword_sets):
@@ -116,13 +129,20 @@ def _center_by_language(embeddings, languages):
     that offset. On examples/demo's 64 topic texts (8 topics, pt+en):
     adjusted Rand vs. the true topics at k=8 went 0.34 -> 1.00.
 
-    Needs two or more languages with 2+ documents each; otherwise returns the
-    embeddings unchanged. ponytail: a language with a single document stays
-    uncentred (its own mean would zero it), so it tends to land in Misc.
+    With fewer than two languages of 2+ documents each, the folder's mean
+    is subtracted instead: e5's vectors share a large common part, so raw
+    cosines crowd around 0.8 (YAKE candidates scored 0.81-0.83 against a
+    folder of transcripts, which made the naming filter a coin toss), and
+    clusters come out worse. Demo files of one language only, ARI vs the
+    true topics: pt 0.667 -> 0.768 (Misc 7 -> 3), en 0.918 -> 1.000.
+    ponytail: a language with a single document stays uncentred (its own
+    mean would zero it), so it tends to land in Misc.
     """
     groups = [lang for lang in set(languages) if (languages == lang).sum() >= 2]
     if len(groups) < 2:
-        return embeddings
+        if len(embeddings) < 2:
+            return embeddings
+        languages, groups = np.zeros(len(embeddings)), [0]
     centered = np.array(embeddings, dtype=float)
     for lang in groups:
         mask = languages == lang
@@ -229,14 +249,14 @@ def read_content(full_path, db=None):
     """A file's text for embedding, or None (not a readable type, or failed
     to read - such a file is still clustered by its name).
 
-    With db (the cache), the text of PDFs and images - the slow readers,
-    pypdf and OCR - is kept under a hash of the file's bytes, so an
-    unchanged file isn't parsed again, even moved or renamed. Other formats
-    read in milliseconds and aren't stored.
+    With db (the cache), the text of PDFs, images, audio and video - the
+    slow readers: pypdf, OCR, speech - is kept under a hash of the file's
+    bytes, so an unchanged file isn't read again, even moved or renamed.
+    Other formats read in milliseconds and aren't stored.
     A change to what the readers return needs a new version in _text_key.
     """
     ext = os.path.splitext(full_path)[1].lower()
-    key = _text_key(full_path) if db is not None and (ext == ".pdf" or ext in IMAGE_FILES) else None
+    key = _text_key(full_path) if db is not None and (ext == ".pdf" or ext in IMAGE_FILES or ext in AUDIO_FILES) else None
     if key:
         try:
             row = db.execute("SELECT text FROM texts WHERE key = ?", (key,)).fetchone()
@@ -269,9 +289,24 @@ def _text_key(path):
     """The text cache's key: the file's sha256 plus what else changes the
     text read from it (installing tesseract makes scans readable). The
     last part is the readers' version: bump it when read_file's PDF or OCR
-    output changes (2: accents joined)."""
+    output changes (2: accents joined), or the speech reader's (1).
+
+    Audio and video hash their size and first and last MiB, not every
+    byte: hashing runs at ~2 GB/s from the page cache (far slower from a
+    cold disk), so a 2 GB video would cost more than transcribing its first
+    minute. Those MiB hold the container's header and index. ponytail: two
+    files alike in size, start and end but not in between would share a
+    text; hash every byte if that ever happens.
+    """
     try:
         with open(path, "rb") as f:
+            if os.path.splitext(path)[1].lower() in AUDIO_FILES:
+                size = os.fstat(f.fileno()).st_size
+                digest = hashlib.sha256(str(size).encode() + f.read(2**20))
+                f.seek(max(size - 2**20, 0))
+                digest.update(f.read())
+                return (f"{digest.hexdigest()}:{utils.WHISPER_REVISION}:{utils.TRANSCRIBE_SECONDS}:"
+                        f"{utils.speech_language}:{utils.AUDIO_AVAILABLE}:1")
             digest = hashlib.file_digest(f, "sha256").hexdigest()
     except OSError:
         return None
@@ -428,7 +463,7 @@ class DocumentAnalyzer:
         # Under auto, rebuilt in analyze_directory once the languages are known.
         self.kw_extractor = self._keyword_extractor(["en"] if self.auto_lang else langs)
         # Speech is in the one language named, or else detected per file.
-        set_transcription_language(langs[0] if not self.auto_lang and len(langs) == 1 else None)
+        utils.speech_language = langs[0] if not self.auto_lang and len(langs) == 1 else None
         self.path_weight = path_weight
         self.max_clusters = max_clusters
         self.skip_noise = skip_noise
@@ -588,6 +623,7 @@ class DocumentAnalyzer:
         self.last_run = {
             "paths": paths.tolist(),
             "texts": texts.tolist(),  # for split_folder's names
+            "contents": contents,  # the app's preview, so nothing is read twice
             "embeddings": embeddings,
             "k_scores": self.k_scores,
             "scores": _file_scores(paths.tolist(), embeddings, folders, centroids),

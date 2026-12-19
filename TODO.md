@@ -193,6 +193,29 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       (`tests/test_quality.py`, `RUN_QUALITY=1`, own CI job with a cached
       model). The unit tests mock the model, so before this the language and
       k-selection bugs only showed up in the charts.
+- [x] **Single-language folders, names from speech (2026-12-19).** A folder
+      in one language wasn't centred at all, so e5's shared component kept
+      every cosine near 0.8: YAKE candidates scored 0.81-0.83 against a
+      folder of transcripts, and the naming filter kept noise. Centring on
+      the folder's mean: demo's pt files alone ARI 0.667 -> 0.768 (Misc 7 ->
+      3), en alone 0.918 -> 1.000, the bilingual demo and a real 185-file
+      Downloads folder unchanged (`test_quality.py` now checks both, counting
+      each one-off as its own topic: 0.777 and 0.989). Spoken fillers
+      missing from YAKE's lists (então, deles, gente, né, gonna...) are
+      `SPOKEN_STOPWORDS`, for names only: 9 screen recordings went from
+      `Então_básicas_deles` to `Vetor_algoritmos_implementados`, every other
+      name kept. Untested fillers of es/fr/de/it/nl were tried and dropped:
+      "bueno" took "Buenos" (YAKE strips a final s) out of `Buenos_aires`.
+      Tried and rejected, don't retry without new data: re-ranking
+      candidates by score in this cluster minus in the others (demo:
+      `Copas_libertadores_copa_união`); dropping digits from file-name words
+      (moves files: Downloads Misc 31 -> 37); a proper-noun filter
+      (`Rua_hugo`, `Piano`). Person names (`Amadeu_paz_adriano`) are left
+      to `--llm-names`. Also measured, not fixed: `--into` on one language
+      is weak - with the demo's en (pt) files filed by topic and 10 taken
+      out, 4 (3) of the 10 go back to their folder, before and after this
+      change; the rest form new folders, as archive folders of 2-3 files
+      make a loose prototype.
 
 ## Features (local-only, keep them lightweight — stdlib/already-installed deps first)
 
@@ -235,9 +258,13 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       a 9 s microphone test, came out as English (p 0.31), which a single
       `--lang pt` fixes. `tiny` was no faster and worse (es for a pt clip).
       The dry run split them right: 5 talk recordings vs 4 microphone tests.
-      Not done: a text cache for audio/video (re-runs transcribe again, ~1-2
-      s per file); add it if `--into` from cron gets slow, with the model
-      revision and `AUDIO_AVAILABLE` in the key.
+      Follow-ups (v0.7.0): `temperature=0`, since the default fallback
+      re-samples hard audio and gave the 9 s test 4 different texts in 4
+      runs; transcriptions in the text cache, keyed by size + first and last
+      MiB + model revision, seconds, language and `AUDIO_AVAILABLE` (hashing
+      a whole 2 GB video costs more than transcribing it): Kooha's second run
+      1.3 s instead of 16; the app's preview shows the text read during the
+      analysis instead of transcribing again on the Tk thread.
 - [x] **Quality of life (2026-11-20)**: `--folders N` (exactly N, no Misc)
       or `--folders "A, B"` (each document to the nearest name), also a UI
       field; `--undo last`; `--min-files N`; `--spaced-names`; files sharing

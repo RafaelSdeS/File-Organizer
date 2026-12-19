@@ -36,6 +36,7 @@ class TestApp(unittest.TestCase):
         self.analyzer.last_run = {
             "paths": FILES, "embeddings": np.eye(5),
             "scores": {f: 0.9 for f in FILES}, "sensitive": {"a.txt": ["cpf"]},
+            "contents": [f"read once: {f}" for f in FILES],  # unlike the files on disk
             "k_scores": {"chosen": 2, "votes": {"silhouette": 2, "davies_bouldin": 3, "elbow": None}},
         }
         for patcher in (
@@ -58,6 +59,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(self.children("Alpha"), FILES[:4])
         self.assertEqual(self.app.tree.item("f/a.txt", "text"), " a.txt   ⚠ CPF")
         self.assertEqual(self.app.summary.cget("text"), "5 files → 2 folders")
+        self.assertEqual(self.app._preview("a.txt"), "read once: a.txt")  # the analysis's text, not the disk's
         buttons = [b.cget("text") for b in self.app.suggest_box.winfo_children() if isinstance(b, tk.ttk.Radiobutton)]
         self.assertEqual(buttons, ["2 (suggested)", "3"])
         self.assertEqual(self.app.k_var.get(), 2)  # the one in use is the selected one

@@ -27,7 +27,7 @@ RUN_QUALITY=1 python -m unittest tests.test_quality   # real model (~470 MB down
 - `organize.py` stays stdlib-only and never prints, so `--apply`, `--undo` and Apply never load the model; `main.py` does the printing.
 - `plan.validate_folders` is the trust boundary for user-edited names (plan files, renames in the app). Route new inputs through it.
 - Which extensions get read is decided only by `READABLE_FILES`, `AUDIO_FILES` and `IMAGE_FILES` in `utils.py`.
-- If the PDF/OCR readers return different text, bump the version at the end of `analyzer._text_key`.
+- If the PDF/OCR readers return different text, bump the version at the end of `analyzer._text_key`; for the audio/video reader, the version at the end of its media key.
 - If you change the model: set a new `EMBEDDING_REVISION`, re-check the token limit and the `"query: "` prefix, and change the CI cache key `hf-e5-small-onnx-<revision>` (cache keys are immutable).
 - Comments hold the measurements behind each choice; keep them when you change the code they justify.
 
