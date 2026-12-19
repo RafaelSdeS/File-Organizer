@@ -200,7 +200,8 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       the folder's mean: demo's pt files alone ARI 0.667 -> 0.768 (Misc 7 ->
       3), en alone 0.918 -> 1.000, the bilingual demo and a real 185-file
       Downloads folder unchanged (`test_quality.py` now checks both, counting
-      each one-off as its own topic: 0.777 and 0.989). Spoken fillers
+      each one-off as its own topic: 0.653 -> 0.777 and 0.905 -> 0.989, 0.943
+      on CI's Linux runner, so only pt's floor can tell the two apart). Spoken fillers
       missing from YAKE's lists (então, deles, gente, né, gonna...) are
       `SPOKEN_STOPWORDS`, for names only: 9 screen recordings went from
       `Então_básicas_deles` to `Vetor_algoritmos_implementados`, every other

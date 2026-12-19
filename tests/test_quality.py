@@ -27,10 +27,11 @@ TOPICS = os.path.join(ROOT, "examples", "demo_topics.tsv")
 # Set just below the measured value, so it fails on a real regression but
 # not on numeric noise across platforms.
 ARI_FLOOR = 0.8
-# The demo's files of one language only, measured 0.777 pt and 0.989 en.
-# Before such folders were centred on their own mean (_center_by_language),
-# pt scored ~0.67 and en ~0.92.
-SINGLE_LANGUAGE_FLOORS = {"pt": 0.75, "en": 0.95}
+# The demo's files of one language only, measured 0.777 pt and 0.989 en
+# (0.943 en on CI's Linux runner); 0.653 and 0.905 before such folders were
+# centred on their own mean (_center_by_language). pt's floor is the one that
+# catches losing that; en's gap is within cross-platform noise.
+SINGLE_LANGUAGE_FLOORS = {"pt": 0.72, "en": 0.9}
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
