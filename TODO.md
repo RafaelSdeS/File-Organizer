@@ -199,7 +199,7 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [x] **Undo/manifest support** — `--undo` done (see Critical above), and
       `--history` lists past runs from a central log
       (`~/.local/state/file-organizer/history.jsonl`) with each undo command.
-- [x] **`--version`**, package at 0.4.1, GitHub release `v0.4.1`.
+- [x] **`--version`**, package at 0.5.0, GitHub release `v0.5.0`.
 - [x] **Scale.** Reading capped at `READ_CHARS` (5000; the model only sees
       ~512 tokens anyway), silhouette sampled above 2000 files, per-stage
       timings in the INFO log. Numbers in the README.
@@ -373,6 +373,13 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       installed the package (now `pip install .` + `organize-files
       --version`) and skipped the app tests on Linux (now `xvfb-run`; macOS
       and Windows already ran them); tinytag/vosk and the extras pinned.
+- [x] **Gaps found 2026-12-19**: Office files were parsed whole before
+      `READ_CHARS` cut them (a 170 MB-of-XML xlsx: 5.7 s and 585 MB, now
+      0.03 s; `XML_BYTES_PER_CHAR`); the README's `pip install` fails outside
+      a venv on Debian/Ubuntu (now pipx); Dependabot alerts and security
+      updates were off (on, in the repo settings, no `dependabot.yml`: add
+      one for version updates, ignoring vosk 0.3.45); CI's newest Python
+      was 3.13 (now 3.14; no 3.15 wheels of numpy/sklearn/onnxruntime yet).
 
 ## Explicitly not doing (considered, rejected — don't re-propose without new info)
 
