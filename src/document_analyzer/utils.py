@@ -2,11 +2,13 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 import fnmatch
 import functools
+import html.parser
 import logging
 import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unicodedata
 import chardet
@@ -226,10 +228,21 @@ def _read_zipped_xml(file_path, pattern, tags, max_chars=None):
                 break
     return "\n".join(texts)
 
-TEXT_FILES = {".txt", ".md", ".csv", ".xml"}
+# Plain text, code and config included: 3 of 184 entries of a real
+# Downloads folder (.ics, .asm) went unread, so their names alone placed them.
+TEXT_FILES = {".txt", ".md", ".csv", ".tsv", ".xml", ".json", ".yaml", ".yml", ".tex", ".log", ".ics",
+              ".srt", ".vtt", ".py", ".c", ".h", ".cpp", ".java", ".js", ".ts", ".sh", ".sql", ".asm", ".s"}
+HTML_FILES = {".html", ".htm"}  # saved pages, bank slips: 7 of those 184
+# Only the names of the files inside (12 of those 184): what a zip of
+# lecture slides or a project's sources is about. Nothing is extracted.
+ARCHIVE_FILES = {".zip", ".jar", ".tar", ".tgz", ".gz", ".bz2", ".xz"}
 # Read by read_file; the extensions not listed in these three sets are
 # clustered by their name only.
-READABLE_FILES = {".pdf", ".rtf", *ZIPPED_XML_FORMATS, *TEXT_FILES}
+READABLE_FILES = {".pdf", ".rtf", *ZIPPED_XML_FORMATS, *TEXT_FILES, *HTML_FILES, *ARCHIVE_FILES}
+# Listing a compressed tar decompresses up to each header: stop after this
+# much of the file. ponytail: a tar whose first member is bigger than that
+# gives one name; a ~0.2 s ceiling on a backup beats reading all of it.
+ARCHIVE_READ_BYTES = 64 * 2**20
 # read_audio_metadata; of a video, only the sound track is read.
 AUDIO_FILES = {".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a", ".aiff", ".opus",
                ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv"}
@@ -285,21 +298,81 @@ def read_file(file_path, max_chars=None):
             logger.info(f"No text found in RTF file: {file_path}")
         return text[:max_chars]
 
-    if ext in TEXT_FILES:
+    if ext in TEXT_FILES or ext in HTML_FILES:
         with open(file_path, 'rb') as file:
-            # Up to 4 bytes per character in UTF-8.
-            raw_content = file.read(max_chars * 4 if max_chars else -1)
+            # Up to 4 bytes per character in UTF-8; HTML is mostly markup, like XML.
+            per_char = 4 if ext in TEXT_FILES else XML_BYTES_PER_CHAR
+            raw_content = file.read(max_chars * per_char if max_chars else -1)
         # chardet is slow on big inputs; the first 64 KB are plenty.
         encoding = chardet.detect(raw_content[:65536])['encoding'] or 'utf-8'
         # "ignore": a capped read can end mid-character.
         text = raw_content.decode(encoding, errors='ignore' if max_chars else 'strict')
+        if ext in HTML_FILES:
+            page = _HtmlText()
+            page.feed(text)
+            text = "\n".join(page.parts)
+        elif ext == ".ics":  # the events' words: the rest named a folder "Vevent_begin_dtstart"
+            text = "\n".join(line.split(":", 1)[1].replace("\\n", " ").replace("\\,", ",")
+                             for line in text.splitlines() if line.startswith(("SUMMARY", "DESCRIPTION", "LOCATION")))
         # Same newline handling text mode had (Windows files use \r\n).
         text = text.replace('\r\n', '\n').replace('\r', '\n').strip()
         if not text:
             logger.info(f"No text found in file: {file_path}")
         return text[:max_chars]
 
+    if ext in ARCHIVE_FILES:
+        return _archive_names(file_path, max_chars)
+
     raise ValueError(f"Unsupported file type: {ext}")
+
+
+class _HtmlText(html.parser.HTMLParser):
+    """The text of an HTML page, without its scripts and styles."""
+
+    def __init__(self):
+        super().__init__()  # convert_charrefs: &amp; arrives as &
+        self.parts, self._hidden = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        self._hidden += tag in ("script", "style")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style") and self._hidden:
+            self._hidden -= 1
+
+    def handle_data(self, data):
+        if not self._hidden and data.strip():
+            self.parts.append(data.strip())
+
+
+def _archive_names(file_path, max_chars=None):
+    """The names of the files inside a zip (or jar) or tar, one per line, as
+    words (see _name_words): a zip lists them in its central directory, a
+    tar is read as a stream of headers. "" for a compressed file that isn't
+    a tar (a lone .gz)."""
+    if zipfile.is_zipfile(file_path):
+        with zipfile.ZipFile(file_path) as archive:
+            names = archive.namelist()
+    else:
+        names, length = [], 0
+        with open(file_path, "rb") as raw:
+            try:
+                with tarfile.open(fileobj=raw, mode="r|*") as archive:
+                    for member in archive:
+                        names.append(member.name)
+                        length += len(member.name) + 1
+                        if (max_chars and length >= max_chars) or raw.tell() > ARCHIVE_READ_BYTES:
+                            break
+            except tarfile.ReadError:
+                return ""
+    # Raw, "reports/utilization.rpt" named a folder "Utilization.rpt_handoff_hier.rpt".
+    return "\n".join(words for name in names if (words := _name_words(name)))[:max_chars]
+
+
+def _name_words(path):
+    """A file name as plain words: "receita_pao-de.queijo.txt" -> "receita
+    pao de queijo"."""
+    return re.sub(r"[\W_]+", " ", os.path.splitext(str(path))[0]).strip()
 
 
 def create_weighted_text(path, content, path_weight=2):
@@ -307,7 +380,7 @@ def create_weighted_text(path, content, path_weight=2):
     # de queijo". The extension is file type, not topic, and glued
     # separators turn a name into one unknown token - for the embedding,
     # and for YAKE, which used to put "feijoada.txt" into folder names.
-    name = re.sub(r"[\W_]+", " ", os.path.splitext(str(path))[0]).strip() or str(path)
+    name = _name_words(path) or str(path)
     # Space-separated: "a.pdfa.pdf" tokenizes as one unknown blob, so the
     # repetition added noise instead of weight.
     weighted_path = " ".join([name] * path_weight)

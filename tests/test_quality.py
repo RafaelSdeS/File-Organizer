@@ -32,6 +32,9 @@ ARI_FLOOR = 0.8
 # centred on their own mean (_center_by_language). pt's floor is the one that
 # catches losing that; en's gap is within cross-platform noise.
 SINGLE_LANGUAGE_FLOORS = {"pt": 0.72, "en": 0.9}
+# The demo with its top level capped at 4 folders, for 8 topics: the
+# subfolders must recover them (measured 0.779; 0.388 without subfolders).
+CAPPED_FLOOR = 0.65
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
@@ -122,6 +125,21 @@ class TestDemoQuality(unittest.TestCase):
                 topics = [self.truth[f]["topic"] if self.truth[f]["topic"] != "one-off" else f for f in files]
                 ari = adjusted_rand_score(topics, [folder_of[f] for f in files])
                 self.assertGreaterEqual(ari, floor, f"folders: {folders}")
+
+    def test_demo_needs_no_subfolders(self):
+        self.assertEqual([name for name in self.folders if "/" in name], [])
+
+    def test_subfolders_recover_topics_the_top_level_had_to_merge(self):
+        from sklearn.metrics import adjusted_rand_score
+        from src.document_analyzer.analyzer import DocumentAnalyzer
+
+        with patch("src.document_analyzer.analyzer.CACHE_PATH", os.path.join(self.cache_dir.name, "cache.sqlite")):
+            folders = DocumentAnalyzer(max_clusters=4).analyze_directory(DEMO)
+        folder_of = {path: name for name, paths in folders.items() for path in paths}
+        files = sorted(self.truth)
+        topics = [self.truth[f]["topic"] if self.truth[f]["topic"] != "one-off" else f for f in files]
+        ari = adjusted_rand_score(topics, [folder_of[f] for f in files])
+        self.assertGreaterEqual(ari, CAPPED_FLOOR, f"folders: {folders}")
 
     def test_report_renders(self):
         from src.document_analyzer.report import save_report

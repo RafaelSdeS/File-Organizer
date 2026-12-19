@@ -29,20 +29,21 @@ The languages are detected on their own, and each folder mixes both: `redes neur
 
 ```mermaid
 flowchart LR
-    A["Files<br/>pdf · docx · pptx · odt · xlsx · rtf<br/>txt · md · csv · xml · audio · video · images"] --> B["Read text<br/>+ filename words"]
+    A["Files<br/>pdf · docx · pptx · odt · xlsx · rtf<br/>txt · md · html · code · zip/tar names<br/>audio · video · images"] --> B["Read text<br/>+ filename words"]
     B --> C["Embed (cached)<br/>multilingual-e5-small"]
     C --> D["Detect language,<br/>center per language"]
     D --> E["Pick k<br/>silhouette"]
     E --> F["KMeans<br/>+ Misc for outliers"]
-    F --> G["Name folders<br/>YAKE keywords"]
+    F --> S["Subfolders<br/>where a split is as clear"]
+    S --> G["Name folders<br/>YAKE keywords"]
     G --> H["Move or copy<br/>+ undo manifest"]
 ```
 
-1. **Read.** Text is extracted from the start of each file (PDF, Office, RTF, plain text, an offline Whisper transcription of the first minute of audio and video, in whatever language is spoken, or Tesseract OCR for images and scanned PDFs). A subfolder counts as one document.
+1. **Read.** Text is extracted from the start of each file (PDF, Office, RTF, plain text, code and config, web pages, the names of the files inside a zip or tar archive, an offline Whisper transcription of the first minute of audio and video, in whatever language is spoken, or Tesseract OCR for images and scanned PDFs). A subfolder counts as one document.
 2. **Embed.** Each document becomes a vector with [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (multilingual, 512-token window), run by onnxruntime (no PyTorch). The filename's words are repeated in front of the content (`--path-weight`). Vectors are cached, so a document is only embedded once.
 3. **Center per language.** Multilingual models still encode *which language* a text is in, strongly enough that a mixed folder would otherwise split by language instead of topic. Each document's language is detected from its stopwords (English, Portuguese, Spanish, French, German, Italian or Dutch), and that language's average vector is subtracted. On the demo's 64 topic texts, agreement with the true topics goes from 0.34 to 1.00. A folder in one language has the folder's average subtracted instead, which sharpens its topics too: on the demo's Portuguese texts alone agreement goes from 0.67 to 0.77, on the English ones from 0.92 to 1.00.
 4. **Pick k.** KMeans is run for every k up to `--max-clusters`, and the k with the best silhouette (how much closer documents are to their own cluster than to the next one) wins.
-5. **Cluster.** KMeans runs with that k. A document goes to `Misc` instead if it is unusually far from its cluster's centre, closer to another cluster than to its own, or left alone in a cluster.
+5. **Cluster.** KMeans runs with that k. A document goes to `Misc` instead if it is unusually far from its cluster's centre, closer to another cluster than to its own, or left alone in a cluster. Then each folder of 12 or more files is clustered the same way, and gets subfolders if that split is at least as clear (by silhouette) as the one that made the folder, with 6+ files in each, up to `--depth` levels. Files that fit no subfolder stay in the folder itself. On the demo no folder needs subfolders; capped at 4 folders for its 8 topics, the subfolders bring agreement with the true topics from 0.39 back to 0.78. On a real 185-file Downloads, 3 of 11 folders got two subfolders each (contracts apart from a police report, exams apart from lectures).
 6. **Name and move.** Each folder is named from its top YAKE keywords, leaving out those less similar to the folder's content than the average candidate, so an author's name printed on every file doesn't name the folder, and leaving out spoken fillers such as "então", "né" or "gonna", so a folder of recorded talks isn't named after them. Files are moved (or copied, with `--copy`), and every move is recorded in a manifest that `--undo` replays in reverse.
 
 ### Seeing a run: `--report`
@@ -117,12 +118,12 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--theme auto\|light\|dark` | The app's colours; `auto` (default) follows the system |
 | `--into DIR` | File documents into the subfolders `DIR` already has, when they fit; the rest get new folders in `DIR` |
 | `--plan FILE` / `--apply FILE` | Write the proposal as an editable text file instead of moving; apply a (hand-edited) plan |
-| `--depth N` | `2` or more splits folders of 20+ files into subfolders (default `1`) |
+| `--depth N` | Most folder levels: a folder gets subfolders only where they are as clear a split as the level above (default `3`; `1` = no subfolders) |
 | `--llm-names MODEL` | Name folders with a model on a local [Ollama](https://ollama.com) server, one request per folder (default off: keyword names). With `qwen2.5:1.5b`, 7 of the demo's 10 names were better than the keyword ones of v0.4.1 (`Classical_Music` for `Bach_bio_piano`) and 2 worse |
 | `--no-cache` | Don't read or write the cache (embeddings, and the text of PDFs, images, audio and video) |
 | `--report DIR` | Save the three charts above for this run (needs `[viz]`) |
 | `--misc-threshold N` | Send to `Misc` documents more than mean + N std from their cluster centre, closer to another cluster, or alone in one; `0` disables `Misc` (default `2.0`) |
-| `--max-clusters N` | Largest k to consider (default `10`) |
+| `--max-clusters N` | Largest k to consider at each level (default `10`): more than that is left to subfolders |
 | `--folders N` | Make exactly N folders instead of picking k, with no `Misc` (with `--into`: N new folders). Also a field in the app |
 | `--folders "A, B, C"` | Use these folders: the documents (with `--into`, those that fit none of your folders) are grouped into that many, and each group gets the name nearest it |
 | `--min-files N` | Send to `Misc` the files of folders smaller than N (default `2`: no one-file folders) |
@@ -152,7 +153,7 @@ It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install pytho
 
 ### Your own folders: `--into`
 
-`organize-files ~/Downloads --into ~/Documents` files each new document into the existing subfolder of `~/Documents` it resembles. "Resembles" means it is no farther from that folder's average than that folder's own files usually are (the same rule, and `--misc-threshold`, as `Misc`). Documents that fit nowhere get new folders, as usual. Your folders are the training data: move a misfiled document by hand, and the next run takes that into account. To run it regularly, a cron job is enough (`crontab -e`), and `organize-files --undo last` reverts the latest run:
+`organize-files ~/Downloads --into ~/Documents` files each new document into the existing subfolder of `~/Documents` it resembles. "Resembles" means it is no farther from that folder's average than that folder's own files usually are from the average of the others (the same rule, and `--misc-threshold`, as `Misc`): with 1-2 files held out of each topic of the demo, 30 of 32 and 64 of 64 went back to their folder, and none of its one-offs went anywhere. Documents that fit nowhere get new folders, as usual. Your folders are the training data: move a misfiled document by hand, and the next run takes that into account. To run it regularly, a cron job is enough (`crontab -e`), and `organize-files --undo last` reverts the latest run:
 
 ```
 0 9 * * * organize-files ~/Downloads --into ~/Documents -y --quiet

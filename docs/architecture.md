@@ -22,14 +22,14 @@ How the code is laid out, for contributors. What the tool does for a user is in 
    - The model loads lazily (`model` property → `_load_model`, `local_files_only=True` first: otherwise huggingface_hub phones home on every load). `HF_HUB_DISABLE_TELEMETRY` is set at the top of `analyzer.py`, before `.embed` imports huggingface_hub, which reads it at import.
 4. **Centre by language.** `_detect_languages` (stopword counts among `AUTO_LANGS` or `--lang`'s list) → `_center_by_language`. Without it, a pt+en folder clusters by language instead of by topic. A folder with fewer than two languages is centred on its own mean, which also sharpens its topics and the naming filter.
 5. **Group.**
-   - `--into` (`_assign_to_folders`): each document goes to the nearest archive-folder prototype within mean + `misc_threshold`·std. The leftovers are clustered; fewer than 3 leftovers go to Misc.
+   - `--into` (`_assign_to_folders`): each document goes to the nearest archive-folder prototype within mean + `misc_threshold`·std of the archive files' distances to the mean of their folder's *other* files (leave-one-out; 1-file folders don't count). The leftovers are clustered; fewer than 3 leftovers go to Misc.
    - `folders=int` (`--folders N`): exactly N clusters, no Misc.
    - `folders=[names]`: N clusters, each named by `linear_sum_assignment` against the *uncentred* centres.
    - Otherwise `_cluster`: `_find_optimal_clusters` (silhouette picks k; elbow and Davies-Bouldin are only recorded for `--report`), then KMeans, then `_misc_labels` (far from the centroid, negative silhouette, or a cluster smaller than `min_files` → `-1` = `MISC_FOLDER`).
 6. **Name.** `_organize_clusters(paths, texts, labels, embeddings, depth, parent)`:
    - `_cluster_name` drops the YAKE candidates whose embedding is less similar to the cluster's centre than the candidates' average (cached like the documents; YAKE gets `_stopwords`: its lists for the folder's languages plus `SPOKEN_STOPWORDS`, used only for names, never for language detection), then `_folder_name` takes the top 2, minus shared words and the parent's words (`Cluster_<n>` if nothing is left); or `_llm_folder_name` with `--llm-names`.
    - Two clusters with the same name merge.
-   - With `depth > 1`, clusters of `SPLIT_MIN`+ files are re-clustered into `Parent/Child`, and their misfits stay in `Parent`.
+   - With `depth > 1` (default 3) and a picked k, a cluster of 2·`MIN_SUBFOLDER`+ files is re-clustered (k up to one per `MIN_SUBFOLDER` files, subclusters under `MIN_SUBFOLDER` to Misc) into `Parent/Child` when its best silhouette is at least the level above's and 2+ children are left. Misfits, and a child with no words of its own (the parent was named after it), stay in `Parent`. `--folders` never gets subfolders.
    - `--spaced-names` changes `_` to spaces only in names made here, never in `--into`'s folders or the user's own.
 7. **Finish.**
    - `_keep_stems_together` keeps `report.pdf` and `report.docx` together.
@@ -49,7 +49,7 @@ Everything works on plain lists and numpy object arrays. pandas was removed beca
 - `read_history()` returns runs newest first.
 
 **`utils.py`**: readers.
-- `read_file(path, max_chars)` handles pypdf (`_ocr_pdf` fallback for scans, `_join_spacing_accents`), `ZIPPED_XML_FORMATS` (docx/pptx/odt/xlsx, stdlib zip+XML), `_rtf_to_text`, and chardet-decoded text. It raises on bad files and leaves the logging to the caller.
+- `read_file(path, max_chars)` handles pypdf (`_ocr_pdf` fallback for scans, `_join_spacing_accents`), `ZIPPED_XML_FORMATS` (docx/pptx/odt/xlsx, stdlib zip+XML), `_rtf_to_text`, chardet-decoded `TEXT_FILES` (`.ics`: only its events' summary, description and location), `HTML_FILES` (`_HtmlText`, stdlib `html.parser`, scripts and styles dropped) and `ARCHIVE_FILES` (`_archive_names`: the member names as words; a zip's central directory, a tar's headers streamed up to `ARCHIVE_READ_BYTES`; nothing is extracted). It raises on bad files and leaves the logging to the caller.
 - `ocr_image` runs the `tesseract` binary when present.
 - Audio and video (`read_audio_metadata`, the `[audio]` extra): tags and the first `TRANSCRIBE_SECONDS` of the sound track, decoded by PyAV (no `ffmpeg` binary) and transcribed by faster-whisper (`WHISPER_MODEL`, pinned and loaded like the embedding model), language detected per file unless `--lang` names one. Without the extra it returns `None`, with one warning.
 - `sensitive_kinds` uses CPF check digits and Luhn on 13-19 digits starting 2-6. It is a hint for a human, never an action. CNPJ is deliberately not flagged, because every letterhead has one.

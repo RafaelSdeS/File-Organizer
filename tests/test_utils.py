@@ -1,5 +1,8 @@
+import gzip
+import io
 import os
 import sys
+import tarfile
 import tempfile
 import zipfile
 
@@ -50,6 +53,45 @@ class TestReadFile(unittest.TestCase):
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(body)
                 self.assertEqual(read_file(path), body)
+
+    def test_html_gives_the_page_text_without_scripts_or_styles(self):
+        page = ("<html><head><style>p {color: red}</style><script>var x = '<b>';</script></head>"
+                "<body><h1>Boleto</h1><p>Vencimento &amp; valor</p></body></html>")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "boleto.html")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(page)
+            self.assertEqual(read_file(path), "Boleto\nVencimento & valor")
+
+    def test_code_reads_as_text_and_calendars_as_their_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body, text in (
+                ("riscv1.asm", "addi a0, a0, 1", "addi a0, a0, 1"),
+                ("prova.ics", "BEGIN:VEVENT\nDTSTART:20261021T080000\nSUMMARY;LANGUAGE=pt:Prova de circuitos\n"
+                              "LOCATION:Sala 101\\, prédio 43\nEND:VEVENT", "Prova de circuitos\nSala 101, prédio 43"),
+            ):
+                path = os.path.join(tmp, name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(body)
+                self.assertEqual(read_file(path), text)
+
+    def test_archives_give_the_names_inside_without_extracting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("aulas.zip", "tool.jar"):
+                with zipfile.ZipFile(os.path.join(tmp, name), "w") as z:
+                    z.writestr("slides/aula01_circuitos.pdf", b"%PDF")
+                    z.writestr("slides/aula02_thevenin.pdf", b"%PDF")
+                self.assertEqual(read_file(os.path.join(tmp, name)), "slides aula01 circuitos\nslides aula02 thevenin")
+            with tarfile.open(os.path.join(tmp, "reports.tgz"), "w:gz") as t:
+                for member in ("winograd/report.md", "winograd/results.csv"):
+                    info = tarfile.TarInfo(member)
+                    info.size = 2
+                    t.addfile(info, io.BytesIO(b"ok"))
+            self.assertEqual(read_file(os.path.join(tmp, "reports.tgz")), "winograd report\nwinograd results")
+            self.assertEqual(read_file(os.path.join(tmp, "reports.tgz"), max_chars=5), "winog")
+            with gzip.open(os.path.join(tmp, "notes.txt.gz"), "wb") as g:
+                g.write(b"not a tar at all" * 100)
+            self.assertEqual(read_file(os.path.join(tmp, "notes.txt.gz")), "")  # a lone .gz: no names
 
     def test_pptx_file_reads_slides_in_numeric_order(self):
         slide = (

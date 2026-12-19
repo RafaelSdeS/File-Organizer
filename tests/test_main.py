@@ -15,7 +15,7 @@ from src.document_analyzer import main as main_module
 from src.document_analyzer.organize import organize_files
 
 # Analyzer knobs the tests below don't set: --no-cache, --depth, --llm-names.
-NEW_KNOB_DEFAULTS = {"use_cache": True, "depth": 1, "llm_names": None, "min_files": 2, "spaced_names": False}
+NEW_KNOB_DEFAULTS = {"use_cache": True, "depth": 3, "llm_names": None, "min_files": 2, "spaced_names": False}
 
 
 class TestMainCLI(unittest.TestCase):

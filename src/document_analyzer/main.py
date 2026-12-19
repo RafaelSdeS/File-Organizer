@@ -72,7 +72,7 @@ def parse_args():
     parser.add_argument("--ui", action="store_true", help="Open the app: a window to analyze, review, edit and apply (needs Tk, part of Python; on Debian/Ubuntu: apt install python3-tk)")
     parser.add_argument("--theme", choices=("auto", "light", "dark"), default=config.get("theme", "auto"), help="The app's colours: auto follows the system (default), or light / dark")
     parser.add_argument("--into", metavar="DIR", default=config.get("into"), help="File documents into the subfolders DIR already has, when they fit; the rest get new folders in DIR")
-    parser.add_argument("--depth", type=int, default=config.get("depth", 1), help="Folder levels: 2+ splits big folders (20+ files) into subfolders (default: 1)")
+    parser.add_argument("--depth", type=int, default=config.get("depth", 3), help="Most folder levels: a folder gets subfolders only when its own split is as clear as the level above's (default: 3; 1 = no subfolders)")
     parser.add_argument("--llm-names", metavar="MODEL", default=config.get("llm_names"), help="Name folders with this model on a local Ollama server (127.0.0.1:11434), one request per folder; keyword names otherwise")
     parser.add_argument("--no-cache", action="store_true", default=config.get("no_cache", False), help="Don't read or write the embedding and PDF/image text cache (~/.cache/file-organizer/embeddings.sqlite)")
     parser.add_argument("--include-all", action="store_true", default=config.get("include_all", False), help="Don't skip hidden entries or known noise directories (.git, __pycache__, node_modules, etc.) - process everything")

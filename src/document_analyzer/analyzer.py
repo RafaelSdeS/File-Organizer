@@ -49,9 +49,10 @@ CACHE_PATH = os.path.join(
 CACHE_MAX_AGE_DAYS = 90
 # Folder for documents too far from every cluster centroid to belong anywhere.
 MISC_FOLDER = "Misc"
-# With --depth 2+, clusters at least this big are split into subfolders.
-# ponytail: fixed; make it a flag if 20 is wrong on real folders.
-SPLIT_MIN = 20
+# The smallest subfolder worth making: a folder of 2x this many files may
+# be split (see _organize_clusters). With 4 or 5, the demo got 1-file
+# subfolders; 6 is the smallest that kept it as it was.
+MIN_SUBFOLDER = 6
 # --llm-names: a local Ollama server. Loopback only, on purpose: a host
 # option would be a way for the documents' keywords to leave the machine.
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
@@ -356,17 +357,35 @@ def _assign_to_folders(embeddings, archive_embeddings, archive_folders, z):
     the archive's own files usually are from theirs: mean + z std over all
     of them, the same rule (and knob) as Misc. z = 0 always takes the
     nearest folder, as it disables Misc.
+
+    "Their" prototype leaves each archive file out: n/(n-1) times its
+    distance to the mean of all n, which is exactly its distance to the
+    mean of the others. Measured with the file in, a 3-file folder's spread
+    came out at 2/3 and almost nothing fit: of the demo's files filed by
+    topic, with 1-2 per topic held out, 0/32 and 5/64 went back with 2-3
+    files a folder in one language, 8/32 and 12/64 with 6-7 a folder in
+    both. Left out: 32/32, 62/64, 30/32, 64/64, and no one-off joined a
+    folder in the bilingual demo. ponytail: in one language with 2-3 files a
+    folder, the demo's 2 one-offs did join one (their distance is within
+    the topical files' range); the ratio of the nearest to the second
+    nearest prototype tells them apart (one-offs 0.94-1.00, topical median
+    0.82-0.89) - add it once more than 2-4 one-offs back it.
     """
     names = sorted(set(archive_folders))
     folder_of = np.array(archive_folders)
     protos = np.array([archive_embeddings[folder_of == name].mean(axis=0) for name in names])
+    size = np.array([(folder_of == f).sum() for f in archive_folders])
     own = np.linalg.norm(archive_embeddings - protos[[names.index(f) for f in archive_folders]], axis=1)
+    own = (own * size / np.maximum(size - 1, 1))[size > 1]  # a 1-file folder has no spread
     # Squared distances via dot products: an n x folders x dim array would
     # be hundreds of MB on a big folder.
     sq = (embeddings ** 2).sum(axis=1)[:, None] - 2 * embeddings @ protos.T + (protos ** 2).sum(axis=1)[None, :]
     nearest = sq.argmin(axis=1)
     dist = np.sqrt(np.maximum(sq[np.arange(len(embeddings)), nearest], 0))
-    fits = dist <= own.mean() + z * own.std() if z else np.ones(len(embeddings), dtype=bool)
+    if not z:
+        fits = np.ones(len(embeddings), dtype=bool)
+    else:  # only 1-file folders: no spread to compare with, so nothing fits
+        fits = dist <= own.mean() + z * own.std() if own.size else np.zeros(len(embeddings), dtype=bool)
     return [names[j] if ok else None for j, ok in zip(nearest, fits)], dict(zip(names, protos))
 
 
@@ -446,7 +465,7 @@ class DocumentAnalyzer:
     YAKE folder names. analyze_directory proposes the folders;
     organize.organize_files moves the files."""
 
-    def __init__(self, path_weight=2, max_clusters=10, yake_ngram=2, yake_top=5, skip_noise=True, exclude_patterns=None, lang="auto", misc_threshold=2.0, use_cache=True, depth=1, llm_names=None, min_files=2, spaced_names=False):
+    def __init__(self, path_weight=2, max_clusters=10, yake_ngram=2, yake_top=5, skip_noise=True, exclude_patterns=None, lang="auto", misc_threshold=2.0, use_cache=True, depth=3, llm_names=None, min_files=2, spaced_names=False):
         if max_clusters < 3:
             raise ValueError("max_clusters must be at least 3 (k=2 needs to be a testable candidate)")
         self._model = None  # loaded on first use: a fully cached run never needs it
@@ -503,7 +522,7 @@ class DocumentAnalyzer:
 
         Returns:
             dict: {folder name: [file names in path]}; with depth > 1 a
-            folder name can be "Parent/Child".
+            folder name can be "Parent/Child" (see _organize_clusters).
 
         Raises:
             ValueError: If the path is invalid or directory is empty
@@ -604,7 +623,10 @@ class DocumentAnalyzer:
             labels = np.full(rest.sum(), -1) if archive and rest.sum() < 3 else self._cluster(embeddings[rest], n_folders)
             k_scores = self.k_scores  # sub-clustering (depth > 1) overwrites it
             started = time.perf_counter()
-            new = self._organize_clusters(paths[rest], texts[rest], labels, embeddings[rest], self.depth)
+            # Subfolders only under a picked k: --folders N means N folders.
+            silhouette = max(k_scores["silhouette"]) if k_scores and not n_folders else None
+            new = self._organize_clusters(paths[rest], texts[rest], labels, embeddings[rest], self.depth,
+                                          silhouette=silhouette)
             for folder, files in new.items():
                 # Only folders named here: --into's are the user's own.
                 folders.setdefault(folder.replace("_", " ") if self.spaced_names else folder, []).extend(files)
@@ -726,17 +748,19 @@ class DocumentAnalyzer:
                 db.close()
         return np.array([vectors[key] for key in keys])
 
-    def _cluster(self, embeddings, k=None):
-        """Cluster labels for the embeddings: pick k, run KMeans, then send
-        the documents that don't belong anywhere to Misc (label -1). A given
-        k (--folders N) means exactly k folders, so no Misc then."""
+    def _cluster(self, embeddings, k=None, max_k=None, min_files=None):
+        """Cluster labels for the embeddings: pick k (up to max_k, by default
+        max_clusters), run KMeans, then send the documents that don't belong
+        anywhere - or sit in a cluster of fewer than min_files (by default
+        --min-files) - to Misc (label -1). A given k (--folders N) means
+        exactly k folders, so no Misc then."""
         fixed = bool(k)
         if fixed:
             k = min(k, len(embeddings))  # never more folders than documents
         else:
             started = time.perf_counter()
             try:
-                k = self._find_optimal_clusters(embeddings, max_k=self.max_clusters)
+                k = self._find_optimal_clusters(embeddings, max_k=max_k or self.max_clusters)
             except Exception as e:
                 raise RuntimeError(f"Failed to find optimal clusters: {e}") from e
             logger.info(f"Picked k={k} in {time.perf_counter() - started:.1f}s")
@@ -748,7 +772,7 @@ class DocumentAnalyzer:
             raise RuntimeError(f"Clustering failed: {e}") from e
 
         if self.misc_threshold and not fixed:
-            labels = _misc_labels(embeddings, labels, kmeans.cluster_centers_, self.misc_threshold, self.min_files)
+            labels = _misc_labels(embeddings, labels, kmeans.cluster_centers_, self.misc_threshold, min_files or self.min_files)
         return labels
 
     def split_folder(self, name, files):
@@ -833,9 +857,10 @@ class DocumentAnalyzer:
         # on the PDFs, demo ARI 0.79. (Calinski-Harabasz, before
         # Davies-Bouldin, voted 2 on nearly every real folder.) The elbow
         # vote is None below 5 documents (no 2nd difference yet).
-        # ponytail: silhouette was still rising at 10 on the PDFs - max_k caps
-        # it, and at 20 it took 20 (too fragmented: 21 files in Misc). Raise
-        # --max-clusters by hand for big folders.
+        # Silhouette was still rising at 10 on the PDFs (and on a 184-file
+        # Downloads): max_k caps it, and at 20 it took 20 (too fragmented: 21
+        # files in Misc, a flat list too long to scan). The subfolders of
+        # _organize_clusters take what the cap leaves mixed.
         votes = {
             "silhouette": K[int(np.argmax(silhouette_scores))],
             "davies_bouldin": K[int(np.argmin(davies_bouldin_scores))],
@@ -853,12 +878,22 @@ class DocumentAnalyzer:
         }
         return k_optimal
 
-    def _organize_clusters(self, paths, texts, labels, embeddings=None, depth=1, parent=""):
+    def _organize_clusters(self, paths, texts, labels, embeddings=None, depth=1, parent="", silhouette=None):
         """{folder: [files]} from each file's cluster label (-1 = Misc).
 
-        With depth > 1 (and the embeddings), a cluster of SPLIT_MIN+ files is
-        clustered again into "Parent/Child" folders; a file the lower level
-        sends to Misc stays in the parent folder itself.
+        With depth > 1, a cluster becomes "Parent/Child" folders when its own
+        split is as clear as the one that made it: the best silhouette inside
+        it (k up to one per MIN_SUBFOLDER files) at least `silhouette`, the
+        level above's, and 2+ subfolders left after Misc. A file the lower
+        level sends to Misc stays in the parent folder itself, and so does a
+        subfolder of fewer than MIN_SUBFOLDER files, or one with no words of
+        its own: the parent was named after it (on a real Downloads that gave
+        "Delf_dalf_ttp/Cluster_0" for the DELF forms). On the demo
+        (8 topics) no folder splits; with the top level capped at 4 folders,
+        agreement of the final folders with the topics went from 0.39 to
+        0.78, at 3 from 0.30 to 0.69; on a real 185-file Downloads, 3 of 11
+        folders split in two (contracts vs a police report, exams vs
+        lectures), in the same run time.
         """
         folder_structure = {}
         taken = set(re.split(r"[_/\s]+", parent.lower())) if parent else set()  # \s: names typed in the UI
@@ -871,14 +906,19 @@ class DocumentAnalyzer:
                 # Outliers have nothing in common to extract keywords from.
                 name = parent or MISC_FOLDER
             else:
-                name = self._cluster_name(paths[mask].tolist(), texts[mask].tolist(), cluster_embeddings, taken) or f"Cluster_{cluster}"
-                name = f"{parent}/{name}" if parent else name
-                if depth > 1 and cluster_embeddings is not None and mask.sum() >= SPLIT_MIN:
-                    sub = self._organize_clusters(paths[mask], texts[mask], self._cluster(cluster_embeddings),
-                                                  cluster_embeddings, depth - 1, name)
-                    for folder, files in sub.items():
-                        folder_structure.setdefault(folder, []).extend(files)
-                    continue
+                name = self._cluster_name(paths[mask].tolist(), texts[mask].tolist(), cluster_embeddings, taken)
+                name = (f"{parent}/{name}" if name else parent) if parent else name or f"Cluster_{cluster}"
+                if depth > 1 and silhouette is not None and mask.sum() >= 2 * MIN_SUBFOLDER:
+                    self.k_scores = None
+                    sub_labels = self._cluster(cluster_embeddings, max_k=min(self.max_clusters, mask.sum() // MIN_SUBFOLDER),
+                                               min_files=MIN_SUBFOLDER)
+                    clearer = self.k_scores and max(self.k_scores["silhouette"]) >= silhouette
+                    if clearer and len(set(sub_labels.tolist()) - {-1}) >= 2:
+                        sub = self._organize_clusters(paths[mask], texts[mask], sub_labels, cluster_embeddings,
+                                                      depth - 1, name, max(self.k_scores["silhouette"]))
+                        for folder, files in sub.items():
+                            folder_structure.setdefault(folder, []).extend(files)
+                        continue
             # Different clusters can extract the same top keywords; merge into
             # the existing folder instead of overwriting it and losing files.
             folder_structure.setdefault(name, []).extend(paths[mask].tolist())

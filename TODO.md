@@ -212,11 +212,46 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       `Copas_libertadores_copa_união`); dropping digits from file-name words
       (moves files: Downloads Misc 31 -> 37); a proper-noun filter
       (`Rua_hugo`, `Piano`). Person names (`Amadeu_paz_adriano`) are left
-      to `--llm-names`. Also measured, not fixed: `--into` on one language
-      is weak - with the demo's en (pt) files filed by topic and 10 taken
-      out, 4 (3) of the 10 go back to their folder, before and after this
-      change; the rest form new folders, as archive folders of 2-3 files
-      make a loose prototype.
+      to `--llm-names`. (A `--into` measurement first noted here was wrong:
+      holding out every 3rd file could take a whole topic out of the
+      archive. See the next item.)
+- [x] **`--into` that files, unread entries read, automatic subfolders
+      (2026-12-19).**
+      `--into` refused nearly everything: the spread it compares a new file
+      with came from each archive file's distance to a mean that included
+      that file - (n-1)/n of the real one. With 1-2 files per topic held out
+      of the demo filed by topic (4 splits): 0/32 and 5/64 went back with
+      2-3 files a folder in one language, 8/32 and 12/64 with 6-7 a folder in
+      both - the same 8/32 at the commit that added `--into` (43834be), so
+      its "9 went back" below was never reproducible. Leaving each file out
+      (n/(n-1), 1-file folders don't count): 32/32, 62/64, 30/32, 64/64; the
+      nearest folder alone was right 95-100% of the time. No one-off joined
+      a folder in both languages, but in one language with 2-3 files a
+      folder the demo's 2 one-offs did (their distance overlaps the topical
+      files'); nearest/second-nearest distance tells them apart (one-offs
+      0.94-1.00, topical median 0.82-0.89) - not added on 2-4 one-offs.
+      Unread: 53 of a real Downloads' 184 entries had no text. Now read: HTML
+      (7, stdlib html.parser), names inside zip/jar/tar (12; raw, they named
+      a folder "Utilization.rpt_handoff_hier.rpt", so they go through the
+      file-name cleaner), `.ics` events and code/config text (3; a raw .ics
+      named a folder "Vevent_begin_dtstart"): 31 of 185 left, 23 images and 5
+      scans that need tesseract, 3 empty folders. The new text reshuffled the
+      top level of that weakly structured folder (silhouette 0.09): Misc 34 ->
+      44, 30 in and 20 out, mostly PDFs the readers didn't touch.
+      Subfolders, by default: silhouette kept rising at the 10-folder cap on
+      the Downloads, and a higher cap fragments a flat list. Now a folder of
+      12+ files is re-clustered and split when its best silhouette is at
+      least the level above's, children of 6+ files (with 4 or 5 the demo
+      got 1-file subfolders), up to 3 levels. A child with no words of its
+      own goes back to the parent, which was named after it (it gave
+      `Delf_dalf_ttp/Cluster_0`, `Whatsapp_image/Cluster_1/Cluster_1`).
+      Demo, demo pt-only/en-only and Kooha: unchanged, no subfolders; demo
+      capped at 4 folders: ARI 0.388 -> 0.779, at 3: 0.296 -> 0.688;
+      Downloads: 3 of 11 folders split in two, coherently (contracts vs a
+      police report, exams vs lectures, curricula vs certificates); run time
+      the same (5.5 s). Accepted: Kooha's `11-20-16` (a QuickSort talk) in
+      Misc since v0.7.0's centring - 0.955 from its centre against a 0.947
+      cutoff with 9 files; leaving it out of the mean doesn't change that.
 
 ## Features (local-only, keep them lightweight — stdlib/already-installed deps first)
 
@@ -351,7 +386,9 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       have (prototype = mean embedding per folder, same global z-rule as
       Misc); leftovers clustered as usual, < 3 leftovers → Misc. The marker
       is no longer dropped into existing folders. 10 files taken out of an
-      organized demo: 9 went back; the miss came from a 1-file folder.
+      organized demo: 9 went back; the miss came from a 1-file folder. (Not
+      reproducible: the threshold refused nearly everything until
+      2026-12-19, see Clustering quality.)
 - [x] **OCR** for scanned PDFs and images via the `tesseract` binary (like
       ffmpeg for audio); the log says how many PDFs have no text layer.
       Checked with a real tesseract 5.5 (conda-forge): an image-only PDF

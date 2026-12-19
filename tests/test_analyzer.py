@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import io
 import json
-from src.document_analyzer.analyzer import DocumentAnalyzer, _center_by_language, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, read_content, _stopwords, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
+from src.document_analyzer.analyzer import DocumentAnalyzer, _assign_to_folders, _center_by_language, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, read_content, _stopwords, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
 from src.document_analyzer.organize import ORGANIZED_MARKER, organize_files, read_history, undo_organize
 from src.document_analyzer.utils import create_weighted_text
 
@@ -809,6 +809,18 @@ class TestRoadmapFeatures(unittest.TestCase):
         self.assertFalse((archive / "Alpha" / ORGANIZED_MARKER).exists())
         self.assertTrue((archive / MISC_FOLDER / ORGANIZED_MARKER).exists())
 
+    def test_into_measures_a_folders_spread_without_each_file(self):
+        """With each archive file in its folder's mean, a 3-file folder looked
+        2/3 as spread, and a new file as close to it as its files are to each
+        other was refused."""
+        def at(*degrees):
+            return np.array([[np.cos(np.radians(d)), np.sin(np.radians(d))] for d in degrees])
+        archive = at(-10, 0, 10, 80, 90, 100)
+        fits, _ = _assign_to_folders(at(20, 45), archive, ["A"] * 3 + ["B"] * 3, 2.0)
+        self.assertEqual(fits, ["A", None])  # 45 degrees: halfway, fits neither
+        lonely, _ = _assign_to_folders(at(5), at(0, 90), ["A", "B"], 2.0)
+        self.assertEqual(lonely, [None])  # 1-file folders show no spread: nothing fits
+
     def test_into_never_treats_its_own_folders_as_documents(self):
         """`organize-files ~/Docs --into ~/Docs`: sort the loose files into
         the subfolders next to them, without clustering those subfolders."""
@@ -825,14 +837,37 @@ class TestRoadmapFeatures(unittest.TestCase):
     def test_depth_two_splits_big_clusters_into_subfolders(self):
         files = [f"f{i:02d}.txt" for i in range(22)]
         sub_labels = np.array([0] * 10 + [1] * 9 + [-1])
+        # The first child has no words but its parent's: the parent was named
+        # after it, so its files stay in "Space" (not "Space/Cluster_0").
         self.mock_kw_extractor.extract_keywords.side_effect = [
-            [("space", 0.1)], [("space planets", 0.1)], [("stars", 0.1)], [("other", 0.1)],
+            [("space", 0.1)], [("space", 0.1)], [("stars", 0.1)], [("other", 0.1)],
         ]
-        with patch.object(self.analyzer, "_cluster", return_value=sub_labels):
-            result = self.analyzer._organize_clusters(files, files, [0] * 20 + [1] * 2, np.zeros((22, 2)), depth=2)
 
-        self.assertEqual({k: len(v) for k, v in result.items()},
-                         {"Space/Planets": 10, "Space/Stars": 9, "Space": 1, "Other": 2})
+        def cluster(embeddings, **kwargs):
+            self.analyzer.k_scores = {"silhouette": [0.3]}  # clearer than the level above's 0.2
+            return sub_labels
+        with patch.object(self.analyzer, "_cluster", side_effect=cluster):
+            result = self.analyzer._organize_clusters(files, files, [0] * 20 + [1] * 2, np.zeros((22, 2)),
+                                                      depth=2, silhouette=0.2)
+
+        self.assertEqual({k: len(v) for k, v in result.items()}, {"Space": 11, "Space/Stars": 9, "Other": 2})
+
+    def test_a_folder_splits_only_where_its_split_is_as_clear_as_the_level_above(self):
+        """Two tight groups make subfolders; one round blob, however big,
+        stays one folder (its best split is far less clear)."""
+        rng = np.random.default_rng(0)
+        pair = np.vstack([rng.normal((0, 0), 0.3, (12, 2)), rng.normal((0, 4), 0.3, (12, 2))])
+        blob = rng.normal((10, 2), 1.0, (24, 2))
+        files = [f"a{i:02d}" for i in range(12)] + [f"b{i:02d}" for i in range(12)] + [f"c{i:02d}" for i in range(24)]
+
+        def name(files, *args):
+            return "".join(sorted({f[0] for f in files}))
+        with patch.object(self.analyzer, "_cluster_name", side_effect=name):
+            result = self.analyzer._organize_clusters(files, files, [0] * 24 + [1] * 24, np.vstack([pair, blob]),
+                                                      depth=3, silhouette=0.6)
+
+        self.assertEqual(sorted(k for k in result if "/" in k), ["ab/a", "ab/b"])
+        self.assertEqual(len(result["c"]), 24)
 
     def test_keywords_far_from_the_cluster_centre_dont_name_it(self):
         # A signature's name tops YAKE's list but carries no topic.
@@ -891,9 +926,9 @@ class TestRoadmapFeatures(unittest.TestCase):
         ocr.assert_called_once()
 
     def test_sensitive_files_are_flagged(self):
-        # blob.zip has no text (None): pandas turned that into NaN, which is
+        # blob.bin has no text (None): pandas turned that into NaN, which is
         # truthy, and the check crashed the whole run.
-        src = self._files(self.root / "src", "plain.txt", "other.txt", "blob.zip")
+        src = self._files(self.root / "src", "plain.txt", "other.txt", "blob.bin")
         (src / "id.txt").write_text("CPF 529.982.247-25")
         self.mock_model.encode.return_value = np.eye(4)
         self.mock_kw_extractor.extract_keywords.return_value = [("topic", 0.5)]
