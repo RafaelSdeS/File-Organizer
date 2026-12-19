@@ -222,7 +222,7 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [x] **Undo/manifest support** — `--undo` done (see Critical above), and
       `--history` lists past runs from a central log
       (`~/.local/state/file-organizer/history.jsonl`) with each undo command.
-- [x] **`--version`**, package at 0.6.0, GitHub release `v0.6.0`.
+- [x] **`--version`**, package at 0.7.0, GitHub release `v0.7.0`.
 - [x] **Scale.** Reading capped at `READ_CHARS` (5000; the model only sees
       ~512 tokens anyway), silhouette sampled above 2000 files, per-stage
       timings in the INFO log. Numbers in the README.
