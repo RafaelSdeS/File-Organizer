@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import io
 import json
-from src.document_analyzer.analyzer import DocumentAnalyzer, _assign_to_folders, _center_by_language, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, read_content, _stopwords, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
+from src.document_analyzer.analyzer import DocumentAnalyzer, _assign_to_folders, _center_by_language, _consensus_labels, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, read_content, _stopwords, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
 from src.document_analyzer.organize import ORGANIZED_MARKER, organize_files, read_history, undo_organize
 from src.document_analyzer.utils import create_weighted_text
 
@@ -376,6 +376,14 @@ class TestDocumentAnalyzer(unittest.TestCase):
         centers = np.array([emb[labels == c].mean(axis=0) for c in (0, 1)])
         result = _misc_labels(emb, labels, centers, z=100)  # distance rule out of play
         self.assertEqual(result.tolist(), [0, 0, 0, 1, 1, 1, -1])
+
+    def test_consensus_keeps_together_what_the_kmeans_runs_keep_together(self):
+        rng = np.random.default_rng(0)
+        emb = np.vstack([rng.normal(loc=c, scale=0.5, size=(8, 2)) for c in ((0, 0), (6, 0), (0, 6))])
+        labels = _consensus_labels(emb, 3)
+        self.assertEqual([len(set(labels[i:i + 8].tolist())) for i in (0, 8, 16)], [1, 1, 1])
+        self.assertEqual(len(set(labels.tolist())), 3)
+        self.assertEqual(labels.tolist(), _consensus_labels(emb, 3).tolist())  # fixed seeds
 
     def test_misc_takes_a_document_left_alone_in_its_cluster(self):
         emb = np.array([[0, 0], [0, 1], [10, 10]], dtype=float)

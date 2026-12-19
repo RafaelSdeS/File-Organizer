@@ -4,7 +4,7 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 from sklearn.metrics import davies_bouldin_score, silhouette_samples, silhouette_score
 import yake
-from sklearn.cluster import KMeans
+from sklearn.cluster import AgglomerativeClustering, KMeans
 from scipy.optimize import linear_sum_assignment  # scipy comes with scikit-learn
 import json
 import fnmatch
@@ -188,6 +188,42 @@ def _misc_labels(embeddings, labels, centers, z, min_files=2):
     kept, counts = np.unique(labels[labels >= 0], return_counts=True)
     labels[np.isin(labels, kept[counts < min_files])] = -1
     return labels
+
+
+# KMeans runs behind each consensus. Which runs they are still moves the
+# result: over 5 sets of seeds, the Downloads below put 14-28 of its 185
+# entries in Misc with 50 runs (28 with seeds 0-49), 13-22 with 100; the
+# mix's ARI 0.34-0.43 and 0.36-0.43. 20 runs: stability 0.52, Misc 28.
+CONSENSUS_RUNS = 100
+
+
+def _consensus_labels(embeddings, k, runs=CONSENSUS_RUNS):
+    """k cluster labels that many KMeans runs agree on: files go together
+    as often as the runs (one seed each) put them together, by average
+    linkage on how often each pair was apart.
+
+    On a weakly structured folder (a real 185-entry Downloads, silhouette
+    0.07) one KMeans run lands on one of many near-equal partitions: with
+    5% of the entries left out (10 draws) its top level agreed with the
+    full run's at adjusted Rand 0.36 (min 0.29) - 0.31-0.43 just changing
+    the seed - though 9 of 10 draws picked the same k. With the consensus:
+    0.59 (min 0.50). A 165-file mix of 18 projects: 0.35 -> 0.67, ARI
+    against the project each file came from 0.27 -> 0.37; Misc 18 -> 22
+    and 31 -> 19. The demo: ARI 0.90 -> 0.91, pt-only 0.77 -> 0.90,
+    en-only 1.00, capped at 4 folders 0.79 -> 0.91; Kooha unchanged; run
+    time 3.7 -> 4.1 s. Measured and dropped: picking k differently (the
+    smallest within 0.005-0.01 of the best silhouette, or the most stable
+    over subsamples) 0.39-0.40, and n_init 10 -> 50 0.41, each costing the
+    demo up to 0.05. Cutting at "together in most runs" instead of at k:
+    0.59, but Misc 18 -> 53 and the mix's ARI 0.22.
+    ponytail: an n x n matrix (n = 2,000: 32 MB), like _misc_labels'
+    silhouette_samples; sample the runs' pairs if folders get bigger.
+    """
+    together = np.zeros((len(embeddings), len(embeddings)))
+    for seed in range(runs):
+        onehot = np.eye(k)[KMeans(n_clusters=k, random_state=seed, n_init=1).fit_predict(embeddings)]
+        together += onehot @ onehot.T
+    return AgglomerativeClustering(n_clusters=k, metric="precomputed", linkage="average").fit_predict(1 - together / runs)
 
 
 def _keep_stems_together(folders):
@@ -751,7 +787,7 @@ class DocumentAnalyzer:
 
     def _cluster(self, embeddings, k=None, max_k=None, min_files=None):
         """Cluster labels for the embeddings: pick k (up to max_k, by default
-        max_clusters), run KMeans, then send the documents that don't belong
+        max_clusters), take the partition many KMeans runs agree on, then send the documents that don't belong
         anywhere - or sit in a cluster of fewer than min_files (by default
         --min-files) - to Misc (label -1). A given k (--folders N) means
         exactly k folders, so no Misc then."""
@@ -767,13 +803,16 @@ class DocumentAnalyzer:
             logger.info(f"Picked k={k} in {time.perf_counter() - started:.1f}s")
 
         try:
-            kmeans = KMeans(n_clusters=k, random_state=42, n_init=10)
-            labels = kmeans.fit_predict(embeddings)
+            if fixed or k < 2:
+                labels = KMeans(n_clusters=k, random_state=42, n_init=10).fit_predict(embeddings)
+            else:  # a picked k: the partition most runs agree on
+                labels = _consensus_labels(embeddings, k)
         except Exception as e:
             raise RuntimeError(f"Clustering failed: {e}") from e
 
         if self.misc_threshold and not fixed:
-            labels = _misc_labels(embeddings, labels, kmeans.cluster_centers_, self.misc_threshold, min_files or self.min_files)
+            centers = np.array([embeddings[labels == c].mean(axis=0) for c in range(k)])
+            labels = _misc_labels(embeddings, labels, centers, self.misc_threshold, min_files or self.min_files)
         return labels
 
     def split_folder(self, name, files):

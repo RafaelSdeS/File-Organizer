@@ -33,7 +33,7 @@ flowchart LR
     B --> C["Embed (cached)<br/>multilingual-e5-small"]
     C --> D["Detect language,<br/>center per language"]
     D --> E["Pick k<br/>silhouette"]
-    E --> F["KMeans<br/>+ Misc for outliers"]
+    E --> F["KMeans consensus<br/>+ Misc for outliers"]
     F --> S["Subfolders<br/>where a split is as clear"]
     S --> G["Name folders<br/>YAKE keywords"]
     G --> H["Move or copy<br/>+ undo manifest"]
@@ -43,7 +43,7 @@ flowchart LR
 2. **Embed.** Each document becomes a vector with [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (multilingual, 512-token window), run by onnxruntime (no PyTorch). The filename's words are repeated in front of the content (`--path-weight`). Vectors are cached, so a document is only embedded once.
 3. **Center per language.** Multilingual models still encode *which language* a text is in, strongly enough that a mixed folder would otherwise split by language instead of topic. Each document's language is detected from its stopwords (English, Portuguese, Spanish, French, German, Italian or Dutch), and that language's average vector is subtracted. On the demo's 64 topic texts, agreement with the true topics goes from 0.34 to 1.00. A folder in one language has the folder's average subtracted instead, which sharpens its topics too: on the demo's Portuguese texts alone agreement goes from 0.67 to 0.77, on the English ones from 0.92 to 1.00.
 4. **Pick k.** KMeans is run for every k up to `--max-clusters`, and the k with the best silhouette (how much closer documents are to their own cluster than to the next one) wins.
-5. **Cluster.** KMeans runs with that k. A document goes to `Misc` instead if it is unusually far from its cluster's centre, closer to another cluster than to its own, or left alone in a cluster. Then each folder of 12 or more files is clustered the same way, and gets subfolders if that split is at least as clear (by silhouette) as the one that made the folder, with 6+ files in each, up to `--depth` levels. Files that fit no subfolder stay in the folder itself. On the demo no folder needs subfolders; capped at 4 folders for its 8 topics, the subfolders bring agreement with the true topics from 0.39 back to 0.78. On a real 185-file Downloads, 3 of 11 folders got two subfolders each (contracts apart from a police report, exams apart from lectures).
+5. **Cluster.** KMeans runs 100 times with that k, each from a different start, and documents end up together as often as those runs put them together. One run alone lands on one of many nearly equally good splits when a folder has little structure: on a real 185-file Downloads, leaving out 5% of the files changed the folders so much that they agreed with the full run's only 0.36 (1 = the same); with the 100 runs, 0.59. A document goes to `Misc` instead if it is unusually far from its cluster's centre, closer to another cluster than to its own, or left alone in a cluster. Then each folder of 12 or more files is clustered the same way, and gets subfolders if that split is at least as clear (by silhouette) as the one that made the folder, with 6+ files in each, up to `--depth` levels. Files that fit no subfolder stay in the folder itself. On the demo no folder needs subfolders; capped at 4 folders for its 8 topics, the subfolders bring agreement with the true topics from 0.39 back to 0.91. On a real 185-file Downloads, 3 of 11 folders got two subfolders each (contracts apart from a police report, exams apart from lectures).
 6. **Name and move.** Each folder is named from its top YAKE keywords, leaving out those less similar to the folder's content than the average candidate, so an author's name printed on every file doesn't name the folder, and leaving out spoken fillers such as "então", "né" or "gonna", so a folder of recorded talks isn't named after them. Files are moved (or copied, with `--copy`), and every move is recorded in a manifest that `--undo` replays in reverse.
 
 ### Seeing a run: `--report`
@@ -77,7 +77,7 @@ The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.000
 Requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
 
 ```bash
-pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.8.0"   # [viz,audio] for audio and video too
+pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.9.0"   # [viz,audio] for audio and video too
 ```
 
 To work on it, from a checkout, in a virtual environment:

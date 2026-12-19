@@ -253,13 +253,44 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       the same (5.5 s). Accepted: Kooha's `11-20-16` (a QuickSort talk) in
       Misc since v0.7.0's centring - 0.955 from its centre against a 0.947
       cutoff with 9 files; leaving it out of the mean doesn't change that.
+- [x] **The top level of a weakly structured folder was unstable
+      (2026-12-19).** Dropping 4 junk OCR texts from a real 185-entry
+      Downloads moved k from 10 to 9 and made a mixed 15-file folder. Measured
+      by leaving a random 5% of entries out (10 runs) and comparing the top
+      level with the full run's (adjusted Rand, Misc as a folder): Downloads
+      0.36 (min 0.29), a 165-file mix of 18 projects from ~/Documents 0.35
+      (ARI 0.27 against the project each file came from), the demo 0.91.
+      Changing only KMeans' seed on the Downloads: 0.31-0.43. So it is not k:
+      9 of 10 perturbed runs picked the same k=10 and still agreed only 0.36.
+      Silhouette 0.07: many partitions are about as good, and KMeans lands on
+      a different one each time. Tried, none reached the +0.10 asked of it
+      without costing the demo more than 0.02 (Downloads stability; demo /
+      pt / en ARI; base 0.362; 0.900 / 0.768 / 1.000):
+      `n_init` 10 -> 50: 0.414; 0.958 / 0.814 / 0.954 (the mix 0.27 -> 0.32,
+      but Misc 18 -> 36 on the Downloads). Smallest k within 0.005 / 0.01 of
+      the best silhouette: 0.400 / 0.401; demo 0.887, en 0.947. k most
+      stable over 80% subsamples, among those within 0.01: 0.393; en 0.954.
+      A top-level folder with a mean silhouette <= 0 to Misc: no-op (none
+      has one; the mixed folder's is slightly positive). Capped demo (0.789)
+      and Kooha unchanged in all. Fixed by a consensus of 100 one-start
+      KMeans runs (`_consensus_labels`: average linkage on how often each
+      pair was apart, cut at the picked k), asked the same plus Misc at most
+      1.5x: Downloads 0.36 -> 0.59 (min 0.29 -> 0.50), the mix 0.35 -> 0.67
+      and its ARI 0.27 -> 0.37, Misc 18 -> 22 and 31 -> 19; demo 0.90 ->
+      0.91, pt 0.77 -> 0.90, en 1.00, capped 0.79 -> 0.91; Kooha unchanged;
+      3.7 -> 4.1 s. 50 runs passed with seeds 42000-42049 (0.64, Misc 14)
+      but not with 0-49 (Misc 28): over 5 seed sets its Misc was 14-28,
+      100 runs' 13-22. 20 runs: 0.52, Misc 28. Cut at "together in most
+      runs" instead of at k: 0.59 (0.58 with 80% subsamples), but Misc
+      50-53 and the mix's ARI 0.22-0.24. `--into` was already stable (it
+      files by distance to the user's own folders).
 
 ## Features (local-only, keep them lightweight — stdlib/already-installed deps first)
 
 - [x] **Undo/manifest support** — `--undo` done (see Critical above), and
       `--history` lists past runs from a central log
       (`~/.local/state/file-organizer/history.jsonl`) with each undo command.
-- [x] **`--version`**, package at 0.8.0, GitHub release `v0.8.0`.
+- [x] **`--version`**, package at 0.9.0, GitHub release `v0.9.0`.
 - [x] **Scale.** Reading capped at `READ_CHARS` (5000; the model only sees
       ~512 tokens anyway), silhouette sampled above 2000 files, per-stage
       timings in the INFO log. Numbers in the README.
