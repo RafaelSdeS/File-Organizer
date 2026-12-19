@@ -51,7 +51,7 @@ Everything works on plain lists and numpy object arrays. pandas was removed beca
 **`utils.py`**: readers.
 - `read_file(path, max_chars)` handles pypdf (`_ocr_pdf` fallback for scans, `_join_spacing_accents`), `ZIPPED_XML_FORMATS` (docx/pptx/odt/xlsx, stdlib zip+XML), `_rtf_to_text`, and chardet-decoded text. It raises on bad files and leaves the logging to the caller.
 - `ocr_image` runs the `tesseract` binary when present.
-- Audio (`read_audio_metadata`: TinyTag + Vosk via ffmpeg) is optional and degrades to `None` when its deps are missing.
+- Audio and video (`read_audio_metadata`, the `[audio]` extra): tags and the first `TRANSCRIBE_SECONDS` of the sound track, decoded by PyAV (no `ffmpeg` binary) and transcribed by faster-whisper (`WHISPER_MODEL`, pinned and loaded like the embedding model), language detected per file unless `--lang` names one. Without the extra it returns `None`, with one warning.
 - `sensitive_kinds` uses CPF check digits and Luhn on 13-19 digits starting 2-6. It is a hint for a human, never an action. CNPJ is deliberately not flagged, because every letterhead has one.
 
 **`embed.py`: `Embedder`** runs `intfloat/multilingual-e5-small` on onnxruntime (no torch): 512 tokens, mean pooling, L2-normalized, batches of 8. The int8 ONNX file was 38% faster but only 0.987 cosine to the reference, so it was rejected.

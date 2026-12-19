@@ -427,9 +427,8 @@ class DocumentAnalyzer:
         self.yake_ngram, self.yake_top = yake_ngram, yake_top
         # Under auto, rebuilt in analyze_directory once the languages are known.
         self.kw_extractor = self._keyword_extractor(["en"] if self.auto_lang else langs)
-        # Audio is transcribed while scanning, before any language is
-        # detected, so under auto it stays English.
-        set_transcription_language("en" if self.auto_lang else langs[0])
+        # Speech is in the one language named, or else detected per file.
+        set_transcription_language(langs[0] if not self.auto_lang and len(langs) == 1 else None)
         self.path_weight = path_weight
         self.max_clusters = max_clusters
         self.skip_noise = skip_noise

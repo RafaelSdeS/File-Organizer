@@ -10,32 +10,20 @@ import subprocess
 import tempfile
 import unicodedata
 import chardet
+import numpy as np
 import zipfile
 import xml.etree.ElementTree as ET
 
 try:
-    from tinytag import TinyTag
-    TINYTAG_AVAILABLE = True
+    import av  # the [audio] extra: decodes audio and video with ffmpeg's libraries, bundled
+    AUDIO_AVAILABLE = True
 except ImportError:
-    TINYTAG_AVAILABLE = False
-
-try:
-    import vosk
-    import wave
-    import json
-    import subprocess
-    VOSK_AVAILABLE = True
-    _vosk_model = None
-except ImportError:
-    VOSK_AVAILABLE = False
-    _vosk_model = None
+    AUDIO_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 # pypdf warns about every recoverable quirk in a PDF ("Ignoring wrong pointing
 # object ..."), dozens per real-world file; only real failures matter here.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
-
-audio_extensions = [".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a", ".aiff", ".opus"]
 
 # OCR for scanned PDFs and images, through the tesseract binary (like ffmpeg
 # for audio: no Python dependency, and everything degrades to None without it).
@@ -242,7 +230,9 @@ TEXT_FILES = {".txt", ".md", ".csv", ".xml"}
 # Read by read_file; the extensions not listed in these three sets are
 # clustered by their name only.
 READABLE_FILES = {".pdf", ".rtf", *ZIPPED_XML_FORMATS, *TEXT_FILES}
-AUDIO_FILES = {".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a", ".aiff", ".opus"}  # read_audio_metadata
+# read_audio_metadata; of a video, only the sound track is read.
+AUDIO_FILES = {".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a", ".aiff", ".opus",
+               ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv"}
 IMAGE_FILES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}  # ocr_image, with tesseract
 
 
@@ -325,276 +315,77 @@ def create_weighted_text(path, content, path_weight=2):
         return weighted_path
     return weighted_path + " " + content
 
-# Supported language models (small/lightweight versions for efficiency)
-VOSK_LANGUAGE_MODELS = {
-    "en": "vosk-model-small-en-us-0.15",      # English (US)
-    "zh": "vosk-model-small-cn-0.22",          # Chinese
-    "ru": "vosk-model-small-ru-0.22",          # Russian
-    "fr": "vosk-model-small-fr-0.22",          # French
-    "de": "vosk-model-small-de-0.15",          # German
-    "es": "vosk-model-small-es-0.42",          # Spanish
-    "pt": "vosk-model-small-pt-0.3",           # Portuguese
-    "tr": "vosk-model-small-tr-0.3",           # Turkish
-    "vi": "vosk-model-small-vn-0.4",           # Vietnamese
-    "it": "vosk-model-small-it-0.22",          # Italian
-    "nl": "vosk-model-small-nl-0.22",          # Dutch
-    "uk": "vosk-model-small-uk-v3-nano",       # Ukrainian
-    "ja": "vosk-model-small-ja-0.22",          # Japanese
-    "hi": "vosk-model-small-hi-0.22",          # Hindi
-    "ko": "vosk-model-small-ko-0.22",          # Korean
-    "ar": "vosk-model-ar-mgb2-0.4",            # Arabic
-    "fa": "vosk-model-small-fa-0.5",           # Persian/Farsi
-    "pl": "vosk-model-small-pl-0.22",          # Polish
-    "ca": "vosk-model-small-ca-0.4",           # Catalan
-    "cs": "vosk-model-small-cs-0.4-rhasspy",   # Czech
-}
+# Speech in audio and video: faster-whisper, pinned like the embedding model.
+# One multilingual model detects each file's language; Vosk needed a model
+# per language and, under --lang auto, transcribed everything as English.
+WHISPER_MODEL = "Systran/faster-whisper-base"
+WHISPER_REVISION = "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66"
+# Only the start is transcribed, as only the start of a text is read.
+TRANSCRIBE_SECONDS = 60
+_SAMPLE_RATE = 16000  # what Whisper takes
+_TAGS = ("title", "artist", "album", "genre", "composer")
+_whisper = None
+# None: detected per file. With one --lang code the analyzer sets it, which
+# helps short clips: a 9 s microphone test was taken for English (p 0.31).
+_speech_language = None
 
-# Persistent, unlike the system temp dir (often wiped on reboot, which meant
-# re-downloading the model every boot).
-VOSK_MODEL_DIR = os.path.join(os.path.expanduser("~"), ".cache", "vosk")
-
-# Default language for transcription
-_vosk_language = "en"
-_vosk_models = {}
 
 def set_transcription_language(lang_code):
-    """
-    Set the language for audio transcription.
+    global _speech_language
+    _speech_language = lang_code
 
-    Args:
-        lang_code (str): ISO 639-1 language code (e.g., 'en', 'es', 'fr', 'de', 'zh')
 
-    Supported languages: en (English), zh (Chinese), ru (Russian), fr (French),
-    de (German), es (Spanish), pt (Portuguese), tr (Turkish), vi (Vietnamese),
-    it (Italian), nl (Dutch), uk (Ukrainian), ja (Japanese), hi (Hindi),
-    ko (Korean), ar (Arabic), fa (Persian), pl (Polish), ca (Catalan), cs (Czech)
-    """
-    global _vosk_language
-    if lang_code in VOSK_LANGUAGE_MODELS:
-        _vosk_language = lang_code
-        logger.info(f"Transcription language set to: {lang_code}")
-    else:
-        logger.warning(f"Unsupported language code: {lang_code}. Using default (en).")
-        _vosk_language = "en"
-
-def _get_vosk_model(lang_code=None):
-    """Lazily load the Vosk model for the specified language."""
-    global _vosk_models
-
-    if not VOSK_AVAILABLE:
-        return None
-
-    lang = lang_code or _vosk_language
-
-    if lang in _vosk_models:
-        return _vosk_models[lang]
-
-    import urllib.request
-
-    model_name = VOSK_LANGUAGE_MODELS.get(lang, VOSK_LANGUAGE_MODELS["en"])
-    model_path = os.path.join(VOSK_MODEL_DIR, model_name)
-
-    if not os.path.exists(model_path):
-        logger.info(f"Downloading Vosk model for language '{lang}' to {VOSK_MODEL_DIR}...")
-        model_url = f"https://alphacephei.com/vosk/models/{model_name}.zip"
-        zip_path = os.path.join(VOSK_MODEL_DIR, f"{model_name}.zip")
-
+def _whisper_model():
+    """The speech model, from the local cache without touching the network
+    (as analyzer._load_model); only the first run with audio downloads it."""
+    global _whisper
+    if _whisper is None:
+        # Imported here, not at the top: it imports huggingface_hub, which
+        # must come after analyzer sets HF_HUB_DISABLE_TELEMETRY.
+        from faster_whisper import WhisperModel
+        kwargs = dict(device="cpu", compute_type="int8", revision=WHISPER_REVISION)
         try:
-            os.makedirs(VOSK_MODEL_DIR, exist_ok=True)
-            urllib.request.urlretrieve(model_url, zip_path)
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(VOSK_MODEL_DIR)
-            os.remove(zip_path)
-        except Exception as e:
-            logger.error(f"Failed to download Vosk model for '{lang}': {str(e)}")
-            return None
+            _whisper = WhisperModel(WHISPER_MODEL, local_files_only=True, **kwargs)
+        except OSError:
+            logger.info(f"Downloading the speech model once (~150 MB) from huggingface.co: {WHISPER_MODEL}")
+            _whisper = WhisperModel(WHISPER_MODEL, **kwargs)
+    return _whisper
 
-    logger.info(f"Loading Vosk model for language '{lang}'...")
-    vosk.SetLogLevel(-1)  # Suppress Vosk logging
-    _vosk_models[lang] = vosk.Model(model_path)
-    return _vosk_models[lang]
 
-def _convert_to_wav(input_path):
-    """Convert audio file to WAV format suitable for Vosk (16kHz, mono, 16-bit)."""
-    import tempfile
+@functools.cache
+def _warn_no_audio():
+    logger.warning("Audio and video files are clustered by name only: "
+                   "install the [audio] extra to read them")
 
-    # mkstemp creates the file atomically (mktemp only picks a name - racy).
-    fd, output_path = tempfile.mkstemp(suffix=".wav")
-    os.close(fd)
-
-    try:
-        # Use ffmpeg to convert audio to the required format
-        cmd = [
-            "ffmpeg", "-y", "-i", input_path,
-            "-ar", "16000",  # 16kHz sample rate
-            "-ac", "1",      # Mono
-            "-sample_fmt", "s16",  # 16-bit
-            output_path
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
-
-        if result.returncode == 0:
-            return output_path
-        logger.warning(f"ffmpeg conversion failed: {result.stderr}")
-    except FileNotFoundError:
-        logger.warning("ffmpeg not found, cannot convert audio file")
-    except Exception as e:
-        logger.warning(f"Error converting audio file: {str(e)}")
-
-    os.remove(output_path)
-    return None
-
-def transcribe_audio(file_path, max_duration=60):
-    """
-    Transcribes audio content using Vosk (free, offline speech recognition).
-
-    Args:
-        file_path (str): Path to the audio file
-        max_duration (int): Maximum duration in seconds to transcribe (default: 60)
-
-    Returns:
-        str: Transcribed text or None if transcription fails
-    """
-    if not VOSK_AVAILABLE:
-        logger.info("Vosk not available, skipping transcription")
-        return None
-
-    try:
-        model = _get_vosk_model()
-        if model is None:
-            return None
-
-        logger.info(f"Transcribing audio file: {file_path}")
-
-        # Convert to WAV if needed
-        _, ext = os.path.splitext(file_path)
-        if ext.lower() != ".wav":
-            wav_path = _convert_to_wav(file_path)
-            if wav_path is None:
-                return None
-            temp_file = True
-        else:
-            wav_path = file_path
-            temp_file = False
-
-        try:
-            wf = wave.open(wav_path, "rb")
-
-            # Verify audio format
-            if wf.getnchannels() != 1 or wf.getsampwidth() != 2:
-                logger.warning("Audio file must be mono 16-bit, attempting conversion...")
-                wf.close()
-                wav_path = _convert_to_wav(file_path)
-                if wav_path is None:
-                    return None
-                temp_file = True
-                wf = wave.open(wav_path, "rb")
-
-            rec = vosk.KaldiRecognizer(model, wf.getframerate())
-            rec.SetWords(True)
-
-            results = []
-            frames_read = 0
-            max_frames = max_duration * wf.getframerate()
-
-            while True:
-                data = wf.readframes(4000)
-                if len(data) == 0:
-                    break
-
-                frames_read += 4000
-                if frames_read > max_frames:
-                    break
-
-                if rec.AcceptWaveform(data):
-                    result = json.loads(rec.Result())
-                    if result.get("text"):
-                        results.append(result["text"])
-
-            # Get final result
-            final_result = json.loads(rec.FinalResult())
-            if final_result.get("text"):
-                results.append(final_result["text"])
-
-            wf.close()
-
-            text = " ".join(results).strip()
-
-            if text:
-                # Limit the transcription length
-                max_chars = 2000
-                if len(text) > max_chars:
-                    text = text[:max_chars] + "..."
-                return text
-
-            logger.info(f"No speech detected in audio file: {file_path}")
-            return None
-
-        finally:
-            if temp_file and wav_path and os.path.exists(wav_path):
-                os.remove(wav_path)
-
-    except Exception as e:
-        logger.warning(f"Error transcribing audio file {file_path}: {str(e)}")
-        return None
 
 def read_audio_metadata(file_path):
-    """
-    Extracts metadata and transcribes content from audio files for clustering purposes.
-
-    Args:
-        file_path (str): Path to the audio file
-
-    Returns:
-        str: Combined metadata and transcription, or None if extraction fails
-    """
-    try:
-        if not os.path.exists(file_path):
-            raise FileNotFoundError(f"File not found: {file_path}")
-        if not os.access(file_path, os.R_OK):
-            raise PermissionError(f"Permission denied for file: {file_path}")
-
-        _, ext = os.path.splitext(file_path)
-        ext = ext.lower()
-
-        if ext not in audio_extensions:
-            logger.warning(f"Unsupported audio file type: {ext}")
-            return None
-
-        content_parts = []
-
-        # Extract metadata using TinyTag
-        if TINYTAG_AVAILABLE:
-            try:
-                tag = TinyTag.get(file_path)
-                metadata_parts = []
-                if tag.title:
-                    metadata_parts.append(tag.title)
-                if tag.artist:
-                    metadata_parts.append(tag.artist)
-                if tag.album:
-                    metadata_parts.append(tag.album)
-                if tag.genre:
-                    metadata_parts.append(tag.genre)
-                if tag.composer:
-                    metadata_parts.append(tag.composer)
-
-                if metadata_parts:
-                    content_parts.append(" ".join(metadata_parts))
-            except Exception as e:
-                logger.warning(f"Error extracting metadata from {file_path}: {str(e)}")
-
-        # Transcribe audio content using Vosk
-        transcription = transcribe_audio(file_path)
-        if transcription:
-            content_parts.append(transcription)
-
-        if content_parts:
-            return " ".join(content_parts)
-
-        logger.info(f"No content extracted from audio file: {file_path}")
+    """Tags and speech of the first TRANSCRIBE_SECONDS of an audio or video
+    file (of a video, its sound track), or None. Raises on a file it can't
+    open, like read_file; the caller decides whether that is worth a log line."""
+    if not AUDIO_AVAILABLE:
+        _warn_no_audio()
         return None
-
-    except Exception as e:
-        logger.warning(f"Error reading audio file {file_path}: {str(e)}")
-        return None
+    wanted, have, samples = TRANSCRIBE_SECONDS * _SAMPLE_RATE, 0, []
+    with av.open(file_path) as container:
+        audio = container.streams.audio[0] if container.streams.audio else None
+        # Ogg keeps its tags on the stream; elsewhere a stream's title is a
+        # track name ("Audio" in every Kooha recording), not the content's.
+        tags = audio.metadata if audio and container.format.name == "ogg" else container.metadata
+        tags = {key.lower(): value for key, value in tags.items()}  # Matroska: TITLE
+        parts = [tags[key] for key in _TAGS if tags.get(key)]
+        if audio:
+            # Decoding stops at the cap: a two-hour video costs one minute.
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=_SAMPLE_RATE)
+            for frame in container.decode(audio):
+                for chunk in resampler.resample(frame):
+                    samples.append(chunk.to_ndarray().ravel())
+                    have += samples[-1].size
+                if have >= wanted:
+                    break
+    if samples:
+        pcm = np.concatenate(samples)[:wanted].astype(np.float32) / 32768
+        # vad_filter drops silence and music, where Whisper invents sentences.
+        segments, info = _whisper_model().transcribe(pcm, language=_speech_language, vad_filter=True)
+        parts += [segment.text.strip() for segment in segments]
+        logger.debug(f"Speech in {file_path}: {info.language} ({info.language_probability:.2f})")
+    return " ".join(part for part in parts if part) or None

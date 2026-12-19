@@ -1065,7 +1065,8 @@ class App(tk.Tk):
 
     def _preview(self, file):
         if file not in self.previews:
-            # ponytail: read on the Tk thread; at most READ_CHARS of a file, quick enough.
+            # ponytail: read on the Tk thread: quick for text (READ_CHARS), but a video's
+            # first minute of speech takes 0.5-2 s (not cached); _background if that bites.
             content = read_content(os.path.join(self.plan["source"], file))
             self.previews[file] = (content or "")[:600] or t("(no text: grouped by its name only)")
         return self.previews[file]

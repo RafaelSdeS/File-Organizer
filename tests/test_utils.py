@@ -13,8 +13,6 @@ from unittest.mock import patch, MagicMock
 from src.document_analyzer.utils import (
     read_file,
     read_audio_metadata,
-    transcribe_audio,
-    set_transcription_language,
 )
 import src.document_analyzer.utils as utils_module
 
@@ -209,53 +207,31 @@ class TestReadFile(unittest.TestCase):
                 read_file(path)
 
 
+@unittest.skipUnless(utils_module.AUDIO_AVAILABLE, "needs the [audio] extra")
 class TestAudioMetadata(unittest.TestCase):
-    def test_unsupported_extension_returns_none(self):
+    def test_video_gives_tags_and_speech_of_its_first_minute(self):
+        import av
+        import numpy as np
         with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "note.txt")
-            open(path, "w").close()
-            self.assertIsNone(read_audio_metadata(path))
-
-    def test_missing_file_returns_none(self):
-        self.assertIsNone(read_audio_metadata("/nonexistent/file.mp3"))
-
-    @patch('src.document_analyzer.utils.transcribe_audio')
-    @patch('src.document_analyzer.utils.TINYTAG_AVAILABLE', True)
-    def test_combines_metadata_and_transcription(self, mock_transcribe):
-        mock_transcribe.return_value = "spoken words"
-        fake_tag = MagicMock(title="Song", artist="Artist", album=None, genre=None, composer=None)
-        with patch('src.document_analyzer.utils.TinyTag', create=True) as mock_tinytag_cls:
-            mock_tinytag_cls.get.return_value = fake_tag
-            with tempfile.TemporaryDirectory() as tmp:
-                path = os.path.join(tmp, "track.mp3")
-                open(path, "wb").close()
-                result = read_audio_metadata(path)
-
-        self.assertIn("Song Artist", result)
-        self.assertIn("spoken words", result)
-
-    @patch('src.document_analyzer.utils.transcribe_audio')
-    @patch('src.document_analyzer.utils.TINYTAG_AVAILABLE', False)
-    def test_no_content_extracted_returns_none(self, mock_transcribe):
-        mock_transcribe.return_value = None
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "track.mp3")
-            open(path, "wb").close()
-            self.assertIsNone(read_audio_metadata(path))
-
-    def test_transcribe_audio_without_vosk_returns_none(self):
-        with patch('src.document_analyzer.utils.VOSK_AVAILABLE', False):
-            self.assertIsNone(transcribe_audio("whatever.mp3"))
-
-
-class TestTranscriptionLanguage(unittest.TestCase):
-    def test_valid_language_code(self):
-        set_transcription_language("es")
-        self.assertEqual(utils_module._vosk_language, "es")
-
-    def test_invalid_language_code_falls_back_to_english(self):
-        set_transcription_language("xx-not-real")
-        self.assertEqual(utils_module._vosk_language, "en")
+            path = os.path.join(tmp, "aula.mkv")
+            # A video stream first, then 90 s of sound: only the sound is read, and only 60 s of it.
+            with av.open(path, "w") as out:
+                out.metadata["title"] = "Aula de cálculo"
+                video = out.add_stream("mpeg4", rate=1)
+                video.codec_context.width = video.codec_context.height = 16
+                sound = out.add_stream("pcm_s16le", rate=16000, layout="mono")
+                sound.metadata["title"] = "Audio"  # a track name, not the content's
+                out.mux(video.encode(av.VideoFrame(16, 16, "yuv420p")))
+                out.mux(video.encode())
+                frame = av.AudioFrame.from_ndarray(np.zeros((1, 90 * 16000), np.int16), format="s16", layout="mono")
+                frame.sample_rate = 16000
+                out.mux(sound.encode(frame))
+                out.mux(sound.encode())
+            model = MagicMock()
+            model.transcribe.return_value = ([MagicMock(text=" olá mundo")], MagicMock(language_probability=0.9))
+            with patch("src.document_analyzer.utils._whisper_model", return_value=model):
+                self.assertEqual(read_audio_metadata(path), "Aula de cálculo olá mundo")
+        self.assertEqual(len(model.transcribe.call_args.args[0]), 60 * 16000)
 
 
 class TestOcr(unittest.TestCase):

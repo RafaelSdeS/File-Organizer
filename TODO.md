@@ -4,8 +4,8 @@ Project identity, and the constraint every item below must respect: **this is a
 local file organizer.** All processing (reading files, embedding, clustering,
 moving files) happens on the user's machine. Nothing about a user's files or
 folder contents gets sent to a server. The only network calls that exist today
-are one-time model downloads (the embedding model from Hugging Face,
-Vosk language models from alphacephei) that are cached locally after first
+are one-time model downloads (the embedding and speech models from Hugging
+Face, both pinned to a revision) that are cached locally after first
 use — that's fine, it stays "local" after that. Any future feature that would
 mean uploading file contents/paths anywhere is out of scope; don't propose it.
 
@@ -223,6 +223,21 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 - [x] **Undo cleans up** the emptied cluster folders and the manifest.
 - [x] **Vosk**: models in `~/.cache/vosk` (were re-downloaded after every
       reboot from the temp dir); transcription language follows `--lang`.
+- [x] **Video, and speech in any language** (2026-12-19). Vosk had a
+      model per language and, under `--lang auto`, transcribed everything as
+      English (Portuguese screen recordings came out as English words); it
+      also needed the `ffmpeg` binary and had no release since 2022. Now
+      faster-whisper (`Systran/faster-whisper-base`, int8, pinned) detects
+      the language per file, PyAV decodes only the first 60 s of the sound
+      track (so video is just more extensions in `AUDIO_FILES`), and its
+      tags replace tinytag. On 9 Kooha WebM recordings (4 s to 12 min, pt):
+      8 detected as pt (p 0.63-0.99), 0.5-2.1 s each, peak 765 MB; the 9th,
+      a 9 s microphone test, came out as English (p 0.31), which a single
+      `--lang pt` fixes. `tiny` was no faster and worse (es for a pt clip).
+      The dry run split them right: 5 talk recordings vs 4 microphone tests.
+      Not done: a text cache for audio/video (re-runs transcribe again, ~1-2
+      s per file); add it if `--into` from cron gets slow, with the model
+      revision and `AUDIO_AVAILABLE` in the key.
 - [x] **Quality of life (2026-11-20)**: `--folders N` (exactly N, no Misc)
       or `--folders "A, B"` (each document to the nearest name), also a UI
       field; `--undo last`; `--min-files N`; `--spaced-names`; files sharing

@@ -29,7 +29,7 @@ The languages are detected on their own, and each folder mixes both: `redes neur
 
 ```mermaid
 flowchart LR
-    A["Files<br/>pdf · docx · pptx · odt · xlsx · rtf<br/>txt · md · csv · xml · audio · images"] --> B["Read text<br/>+ filename words"]
+    A["Files<br/>pdf · docx · pptx · odt · xlsx · rtf<br/>txt · md · csv · xml · audio · video · images"] --> B["Read text<br/>+ filename words"]
     B --> C["Embed (cached)<br/>multilingual-e5-small"]
     C --> D["Detect language,<br/>center per language"]
     D --> E["Pick k<br/>silhouette"]
@@ -38,7 +38,7 @@ flowchart LR
     G --> H["Move or copy<br/>+ undo manifest"]
 ```
 
-1. **Read.** Text is extracted from the start of each file (PDF, Office, RTF, plain text, an offline Vosk transcription for audio, or Tesseract OCR for images and scanned PDFs). A subfolder counts as one document.
+1. **Read.** Text is extracted from the start of each file (PDF, Office, RTF, plain text, an offline Whisper transcription of the first minute of audio and video, in whatever language is spoken, or Tesseract OCR for images and scanned PDFs). A subfolder counts as one document.
 2. **Embed.** Each document becomes a vector with [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (multilingual, 512-token window), run by onnxruntime (no PyTorch). The filename's words are repeated in front of the content (`--path-weight`). Vectors are cached, so a document is only embedded once.
 3. **Center per language.** Multilingual models still encode *which language* a text is in, strongly enough that a mixed folder would otherwise split by language instead of topic. Each document's language is detected from its stopwords (English, Portuguese, Spanish, French, German, Italian or Dutch), and that language's average vector is subtracted. On the demo's 64 topic texts, agreement with the true topics goes from 0.34 to 1.00.
 4. **Pick k.** KMeans is run for every k up to `--max-clusters`, and the k with the best silhouette (how much closer documents are to their own cluster than to the next one) wins.
@@ -76,7 +76,7 @@ The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.000
 Requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
 
 ```bash
-pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.5.0"   # [viz,audio] for audio too
+pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.5.0"   # [viz,audio] for audio and video too
 ```
 
 To work on it, from a checkout, in a virtual environment:
@@ -85,10 +85,10 @@ To work on it, from a checkout, in a virtual environment:
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # core: adds the organize-files command
 pip install -e .[viz]       # + matplotlib, for --report
-pip install -e .[audio]     # + tinytag/vosk, for audio metadata and transcription
+pip install -e .[audio]     # + faster-whisper/PyAV, for audio and video: tags and transcription
 ```
 
-Or `pip install -r requirements.txt` for everything, optional dependencies included. Audio transcription also needs `ffmpeg` on `PATH`; without it, audio files are still clustered by filename and tags. OCR of images and scanned PDFs needs `tesseract` on `PATH` with its language packs (e.g. `apt install tesseract-ocr tesseract-ocr-por`), and Pillow (part of `[viz]`) for black-and-white "fax mode" scans; without tesseract they are clustered by name, and the log says how many PDFs had no text. The embedding model (~470 MB) downloads on first run. Vosk models download per language to `~/.cache/vosk`.
+Or `pip install -r requirements.txt` for everything, optional dependencies included. Without `[audio]`, audio and video files are clustered by their name (no `ffmpeg` needed either way: PyAV brings its libraries). OCR of images and scanned PDFs needs `tesseract` on `PATH` with its language packs (e.g. `apt install tesseract-ocr tesseract-ocr-por`), and Pillow (part of `[viz]`) for black-and-white "fax mode" scans; without tesseract they are clustered by name, and the log says how many PDFs had no text. The embedding model (~470 MB) downloads on first run, and the speech model (~150 MB) on the first run with audio or video.
 
 ## Usage
 
@@ -106,7 +106,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | Flag | What it does |
 |---|---|
 | `path` | Folder to organize (prompted if omitted) |
-| `--lang CODES` | `auto` (default) detects each file's language among en, pt, es, fr, de, it and nl. A comma-separated list (`pt`, `pt,en`) restricts detection to those. Also sets the audio transcription language (English under `auto`, since audio is read before detection) |
+| `--lang CODES` | `auto` (default) detects each file's language among en, pt, es, fr, de, it and nl. A comma-separated list (`pt`, `pt,en`) restricts detection to those. The language of speech in audio and video is detected per file; a single code (`--lang pt`) is used instead, which helps very short clips |
 | `--dry-run` | Show the proposed folders without touching anything |
 | `-y, --yes` | Skip the confirmation prompt |
 | `--target-dir DIR` | Put the organized folders here instead of in place |
@@ -136,7 +136,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 
 **Safety.** Nothing moves without confirmation (or `-y`). An existing file is never overwritten. Folders created by a previous run are marked and skipped on the next run. Every run writes an undo manifest and a line in the history. Files that contain a CPF (check digits verified) or a card number (Luhn) are flagged in the output, the plan and the app, so you know where your ID scans ended up. They are only flagged, never moved on that basis.
 
-**Network.** After the first run, nothing goes over the network. The embedding model (~470 MB) is downloaded from huggingface.co once, pinned to a fixed revision; every later run loads it from the local cache without even checking for updates. Vosk models are downloaded once per language, and only if you organize audio. This is tested, not just promised: `tests/test_quality.py` blocks and records every non-loopback connection and DNS lookup while it builds the analyzer and organizes the demo, and fails if anything tried. The app opens no network port at all, and `--llm-names` talks only to 127.0.0.1:11434, never through a proxy.
+**Network.** After the first run, nothing goes over the network. The embedding model (~470 MB) is downloaded from huggingface.co once, pinned to a fixed revision; every later run loads it from the local cache without even checking for updates. The speech model ([`faster-whisper-base`](https://huggingface.co/Systran/faster-whisper-base), ~150 MB, also pinned) is downloaded the same way, once, and only if you organize audio or video. This is tested, not just promised: `tests/test_quality.py` blocks and records every non-loopback connection and DNS lookup while it builds the analyzer and organizes the demo, and fails if anything tried. The app opens no network port at all, and `--llm-names` talks only to 127.0.0.1:11434, never through a proxy.
 
 ### The app: `file-organizer`
 
