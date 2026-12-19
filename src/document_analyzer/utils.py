@@ -158,6 +158,13 @@ ZIPPED_XML_FORMATS = {
     # matches, so a numbers-only workbook reads as "" instead of an error.
     ".xlsx": ("xl/*.xml", {"{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t"}),
 }
+# With max_chars, at most this many bytes of XML are read per wanted
+# character from each part. Measured 2026-12-19 on 15 real Office files: the
+# most markup-heavy docx needed 45 KB of XML for 5,000 characters (9 per
+# character). Uncapped, a 27 MB xlsx (497 parts, 170 MB of XML) took 5.7 s
+# and 585 MB to yield its first 5,000 characters (capped: 0.03 s and 9 MB),
+# and a zip bomb had no limit.
+XML_BYTES_PER_CHAR = 100
 
 # RTF groups that hold metadata, not document text.
 _RTF_SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer",
@@ -201,8 +208,10 @@ def _rtf_to_text(rtf):
     return re.sub(r"[ \t]+", " ", "".join(out)).strip()
 
 
-def _read_zipped_xml(file_path, pattern, tags):
-    """Text of every `tags` element in the zip members matching `pattern`.
+def _read_zipped_xml(file_path, pattern, tags, max_chars=None):
+    """Text of every `tags` element in the zip members matching `pattern`;
+    with max_chars, stops once it has that much, and reads at most
+    XML_BYTES_PER_CHAR * max_chars bytes of each member.
 
     Raises KeyError if no member matches (same as ZipFile.open on a missing
     name), so callers treat it like any other malformed file.
@@ -214,12 +223,20 @@ def _read_zipped_xml(file_path, pattern, tags):
         )
         if not members:
             raise KeyError(pattern)
-        texts = []
+        texts, length = [], 0
         for member in members:
+            # No close(): a member cut short is not an error. Malformed XML
+            # within the cap still raises ParseError from read_events.
+            parser = ET.XMLPullParser()
             with archive.open(member) as f:
-                root = ET.parse(f).getroot()
-            texts.extend("".join(node.itertext()) for node in root.iter() if node.tag in tags)
-    return "\n".join(text for text in texts if text)
+                parser.feed(f.read(max_chars * XML_BYTES_PER_CHAR if max_chars else -1))
+            for _, node in parser.read_events():
+                if node.tag in tags and (text := "".join(node.itertext())):
+                    texts.append(text)
+                    length += len(text) + 1
+            if max_chars and length >= max_chars:
+                break
+    return "\n".join(texts)
 
 TEXT_FILES = {".txt", ".md", ".csv", ".xml"}
 # Read by read_file; the extensions not listed in these three sets are
@@ -231,8 +248,8 @@ IMAGE_FILES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}  # ocr
 
 def read_file(file_path, max_chars=None):
     """Text content of a document; with max_chars, only (about) that much
-    of its start - PDFs stop extracting pages and text files stop reading
-    once they have it, which is most of the cost on large files.
+    of its start - PDFs stop extracting pages, and text and Office files
+    stop reading once they have it, which is most of the cost on large files.
     Raises on a missing, unreadable, malformed or unsupported file; the
     caller decides whether that is worth a log line."""
     if os.path.getsize(file_path) == 0:  # also raises FileNotFoundError
@@ -263,7 +280,7 @@ def read_file(file_path, max_chars=None):
     # docx/pptx/odt/xlsx are zips of XML parts
     if ext in ZIPPED_XML_FORMATS:
         try:
-            text = _read_zipped_xml(file_path, *ZIPPED_XML_FORMATS[ext])
+            text = _read_zipped_xml(file_path, *ZIPPED_XML_FORMATS[ext], max_chars)
         except (zipfile.BadZipFile, KeyError, ET.ParseError) as e:
             raise ValueError(f"Invalid {ext} format: {file_path}") from e
         if not text:

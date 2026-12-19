@@ -114,6 +114,19 @@ class TestReadFile(unittest.TestCase):
         # Two pages already give 120 characters: the rest are never parsed.
         self.assertEqual([p.extract_text.called for p in pages], [True, True, False, False, False])
 
+    def test_max_chars_caps_xml_read_from_office_files(self):
+        w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        para = "<w:p><w:r><w:t>{}</w:t></w:r></w:p>"
+        # "late" sits ~120 KB in, past the 10 KB that max_chars=100 allows.
+        document_xml = (f'<w:document {w}><w:body>{para.format("early")}{"<w:p/>" * 20000}'
+                        f'{para.format("late")}</w:body></w:document>')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "long.docx")
+            with zipfile.ZipFile(path, "w") as zf:
+                zf.writestr("word/document.xml", document_xml)
+            self.assertEqual(read_file(path, max_chars=100), "early")
+            self.assertEqual(read_file(path), "early\nlate")
+
     def test_xlsx_file_reads_shared_and_inline_strings(self):
         ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
         with tempfile.TemporaryDirectory() as tmp:

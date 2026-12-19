@@ -73,15 +73,22 @@ The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.000
 
 ## Installation
 
-Requires Python 3.12+.
+Requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
 
 ```bash
+pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.4.1"   # [viz,audio] for audio too
+```
+
+To work on it, from a checkout, in a virtual environment:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
 pip install -e .            # core: adds the organize-files command
 pip install -e .[viz]       # + matplotlib, for --report
 pip install -e .[audio]     # + tinytag/vosk, for audio metadata and transcription
 ```
 
-Or `pip install -r requirements.txt` for everything, optional dependencies included, or install a release straight from GitHub: `pip install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.4.1"`. Audio transcription also needs `ffmpeg` on `PATH`; without it, audio files are still clustered by filename and tags. OCR of images and scanned PDFs needs `tesseract` on `PATH` with its language packs (e.g. `apt install tesseract-ocr tesseract-ocr-por`), and Pillow (part of `[viz]`) for black-and-white "fax mode" scans; without tesseract they are clustered by name, and the log says how many PDFs had no text. The embedding model (~470 MB) downloads on first run. Vosk models download per language to `~/.cache/vosk`.
+Or `pip install -r requirements.txt` for everything, optional dependencies included. Audio transcription also needs `ffmpeg` on `PATH`; without it, audio files are still clustered by filename and tags. OCR of images and scanned PDFs needs `tesseract` on `PATH` with its language packs (e.g. `apt install tesseract-ocr tesseract-ocr-por`), and Pillow (part of `[viz]`) for black-and-white "fax mode" scans; without tesseract they are clustered by name, and the log says how many PDFs had no text. The embedding model (~470 MB) downloads on first run. Vosk models download per language to `~/.cache/vosk`.
 
 ## Usage
 
