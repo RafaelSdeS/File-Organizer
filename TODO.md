@@ -246,7 +246,8 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       own goes back to the parent, which was named after it (it gave
       `Delf_dalf_ttp/Cluster_0`, `Whatsapp_image/Cluster_1/Cluster_1`).
       Demo, demo pt-only/en-only and Kooha: unchanged, no subfolders; demo
-      capped at 4 folders: ARI 0.388 -> 0.779, at 3: 0.296 -> 0.688;
+      capped at 4 folders: ARI 0.388 -> 0.779 (0.630 on CI's Linux runner,
+      where one 14-file folder didn't split), at 3: 0.296 -> 0.688;
       Downloads: 3 of 11 folders split in two, coherently (contracts vs a
       police report, exams vs lectures, curricula vs certificates); run time
       the same (5.5 s). Accepted: Kooha's `11-20-16` (a QuickSort talk) in

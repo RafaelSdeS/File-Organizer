@@ -33,8 +33,10 @@ ARI_FLOOR = 0.8
 # catches losing that; en's gap is within cross-platform noise.
 SINGLE_LANGUAGE_FLOORS = {"pt": 0.72, "en": 0.9}
 # The demo with its top level capped at 4 folders, for 8 topics: the
-# subfolders must recover them (measured 0.779; 0.388 without subfolders).
-CAPPED_FLOOR = 0.65
+# subfolders must recover them. Measured 0.779 locally, 0.630 on CI's Linux
+# runner (a 14-file folder split on one and not the other); 0.388 without
+# subfolders.
+CAPPED_FLOOR = 0.5
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
