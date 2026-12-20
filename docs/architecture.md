@@ -44,7 +44,7 @@ Everything works on plain lists and numpy object arrays. pandas was removed beca
 
 **`organize.py`**: the filesystem side, stdlib only.
 - `organize_files(folders, source, target=None, copy=False)` creates folders level by level and drops `ORGANIZED_MARKER` only into folders it creates. With `--into`, the destinations are the user's own folders, and those must stay visible to later runs.
-- It writes a manifest (`MANIFEST_PREFIX…json`, a unique name from `mkstemp`) in a `finally`, so a run cut short is still undoable, appends to `HISTORY_PATH` (`$XDG_STATE_HOME/file-organizer/history.jsonl`), and returns the manifest path or `None`.
+- It appends to a manifest (`MANIFEST_PREFIX…json`, a unique name from `mkstemp`) one flushed JSON line per move, so even a run killed midway is undoable; `read_manifest` also reads the older JSON-list form. It writes `HISTORY_PATH` (`$XDG_STATE_HOME/file-organizer/history.jsonl`) when the first file moves and again at the end (`read_history` keeps one entry per manifest), and returns the manifest path or `None`.
 - `undo_organize(manifest)` deletes a copy only while its original exists and the copy is unchanged (`_unchanged`, `filecmp`), removes marker-only folders bottom-up, deletes the manifest when nothing was skipped, and returns `(entries, skipped)`.
 - `read_history()` returns runs newest first.
 

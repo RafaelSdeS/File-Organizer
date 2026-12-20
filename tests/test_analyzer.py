@@ -16,7 +16,7 @@ import numpy as np
 import io
 import json
 from src.document_analyzer.analyzer import DocumentAnalyzer, _assign_to_folders, _center_by_language, _consensus_labels, _detect_languages, _elbow_k, _file_scores, _folder_name, _keep_stems_together, _llm_folder_name, _load_model, _misc_labels, read_content, _stopwords, DEFAULT_SKIP_NAMES, MISC_FOLDER, AUTO_LANGS, EMBEDDING_MODEL, EMBEDDING_REVISION
-from src.document_analyzer.organize import ORGANIZED_MARKER, organize_files, read_history, undo_organize
+from src.document_analyzer.organize import ORGANIZED_MARKER, organize_files, read_history, read_manifest, undo_organize
 from src.document_analyzer.utils import create_weighted_text
 
 class TestDocumentAnalyzer(unittest.TestCase):
@@ -745,14 +745,17 @@ class TestDocumentAnalyzer(unittest.TestCase):
 
     def test_interrupted_run_still_writes_manifest(self):
         """Ctrl-C mid-run (not an Exception, so not caught per file): the
-        files already moved must still be in a manifest undo can replay."""
+        files already moved must still be in a manifest undo can replay.
+        And already on disk before the run ends - what a SIGKILL, which
+        skips every finally, would leave."""
         source_dir = Path("test_interrupted_source")
         real_move = shutil.move
-        calls = []
+        calls, on_disk = [], []
 
         def move_then_interrupt(src, dst):
             calls.append(src)
             if len(calls) > 1:
+                on_disk.extend(read_manifest(str(m)) for m in source_dir.glob(".file_organizer_manifest_*.json"))
                 raise KeyboardInterrupt
             return real_move(src, dst)
 
@@ -764,13 +767,31 @@ class TestDocumentAnalyzer(unittest.TestCase):
                     self.assertRaises(KeyboardInterrupt):
                 organize_files({"Cluster_one": ["a.txt", "b.txt"]}, str(source_dir))
 
+            self.assertEqual([len(m) for m in on_disk], [1])
             manifests = list(source_dir.glob(".file_organizer_manifest_*.json"))
             self.assertEqual(len(manifests), 1)
-            self.assertEqual(len(json.loads(manifests[0].read_text())), 1)
+            self.assertEqual(len(read_manifest(str(manifests[0]))), 1)
+            self.assertEqual([e["files"] for e in read_history()], [1])  # its two lines, one run
             undo_organize(str(manifests[0]))
             self.assertEqual((source_dir / "a.txt").read_text(), "a.txt")
             self.assertTrue((source_dir / "b.txt").exists())
             self.assertFalse((source_dir / "Cluster_one").exists())
+        finally:
+            shutil.rmtree(source_dir, ignore_errors=True)
+
+    def test_undo_reads_an_old_json_list_manifest(self):
+        """Manifests written before they were appended line by line were one
+        JSON list; those runs must stay undoable."""
+        source_dir = Path("test_old_manifest_source")
+        try:
+            (source_dir / "Cluster_one").mkdir(parents=True)
+            (source_dir / "Cluster_one" / "a.txt").write_text("a")
+            manifest = source_dir / ".file_organizer_manifest_20261101-120000.json"
+            manifest.write_text(json.dumps([{"source": str(source_dir / "a.txt"),
+                                             "destination": str(source_dir / "Cluster_one" / "a.txt")}], indent=2))
+
+            self.assertEqual(undo_organize(str(manifest)), (1, 0))
+            self.assertEqual((source_dir / "a.txt").read_text(), "a")
         finally:
             shutil.rmtree(source_dir, ignore_errors=True)
 

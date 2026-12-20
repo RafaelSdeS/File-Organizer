@@ -41,7 +41,7 @@ def _print_history():
         verb = "copied" if e.get("copy") else "moved"
         where = e["source_dir"] if e["source_dir"] == e["target_dir"] else f"{e['source_dir']} -> {e['target_dir']}"
         status = f"undo: organize-files --undo \"{e['manifest']}\"" if os.path.exists(e["manifest"]) else "undone"
-        print(f"{e['time']}  {e['files']} files {verb}  {where}\n    {status}")
+        print(f"{e['time']}  {e.get('files') or '?'} files {verb}  {where}\n    {status}")
 
 
 def parse_args():

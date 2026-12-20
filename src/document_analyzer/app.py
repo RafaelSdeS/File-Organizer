@@ -7,7 +7,6 @@ The look is our own - ttk's clam theme, recoloured, light or dark - so it is
 the same on Windows, macOS and Linux.
 """
 import configparser
-import json
 import locale
 import logging
 import os
@@ -21,7 +20,7 @@ from statistics import fmean, pstdev
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .analyzer import MISC_FOLDER
-from .organize import HISTORY_PATH, organize_files, read_history, undo_organize
+from .organize import HISTORY_PATH, organize_files, read_history, read_manifest, undo_organize
 from .plan import parse_folders, validate_folders
 
 logger = logging.getLogger(__name__)
@@ -140,6 +139,7 @@ PT = {
     "Nothing was moved.": "Nada foi movido.",
     "Moving files…": "Movendo arquivos…",
     "Copying files…": "Copiando arquivos…",
+    "Undoing…": "Desfazendo…",
     "When": "Quando",
     "Files": "Arquivos",
     "Where": "Onde",
@@ -1268,8 +1268,7 @@ class App(tk.Tk):
         self._step(2)
         if not manifest:
             return self._status(t("Nothing was moved."))
-        with open(manifest, encoding="utf-8") as f:
-            moved = len(json.load(f))
+        moved = len(read_manifest(manifest))
         self._status(t("Done. You can undo it from History.") if moved == count else
                      t("Done: {moved} of {n} files. The rest were left where they were. You can undo it from History.",
                        moved=moved, n=count))
@@ -1304,7 +1303,7 @@ class App(tk.Tk):
                 where = entry.get("source_dir", "")
                 if entry.get("target_dir") not in (None, where):
                     where += f" → {entry['target_dir']}"
-                table.insert("", "end", iid=manifest, values=(entry.get("time", ""), f"{entry.get('files', '')} · {state}", where))
+                table.insert("", "end", iid=manifest, values=(entry.get("time", ""), f"{entry.get('files') or '?'} · {state}", where))
             if table.get_children():
                 empty.pack_forget()
             else:
@@ -1314,19 +1313,23 @@ class App(tk.Tk):
         def undo():
             manifest = table.focus()
             # Only manifests this tool recorded (the table lists nothing else), and not twice.
-            if not manifest or not os.path.exists(manifest):
+            if not manifest or not os.path.exists(manifest) or self.busy:
                 return
             if not messagebox.askyesno(t("Undo"), t("Put these files back where they were?"), parent=window):
                 return
-            try:
-                total, skipped = undo_organize(manifest)
-            except Exception as e:  # no console to read a traceback in (menu launch, Windows)
-                messagebox.showerror(t("Undo"), str(e), parent=window)
-            else:
+
+            def done(result):
+                total, skipped = result
                 self._status(t("Undone.") if not skipped else
                              t("Partly undone: {k} of {n} files were skipped, as they were moved or changed since.",
                                k=skipped, n=total))
-            load()
+                if window.winfo_exists():
+                    load()
+
+            # Like Apply: a thread, so moving back from another disk doesn't
+            # freeze the window, and not a daemon, so closing it lets the undo
+            # finish. An error shows in the status line (_poll).
+            self._background(lambda: undo_organize(manifest), done, label="Undoing…", daemon=False)
 
         table.bind("<<TreeviewSelect>>", refresh)
         load()

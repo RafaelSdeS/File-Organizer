@@ -46,7 +46,13 @@ def organize_files(folder_structure, source_dir, target_dir=None, copy=False):
                 with open(os.path.join(folder_path, ORGANIZED_MARKER), "w"):
                     pass
 
-    manifest, manifest_path = [], None
+    manifest_path, log, moved = None, None, 0
+    history = {
+        "time": datetime.now().isoformat(timespec="seconds"),
+        "source_dir": os.path.abspath(source_dir),
+        "target_dir": os.path.abspath(target_dir),
+        "copy": copy,
+    }
     try:
         for folder_name, files in folder_structure.items():
             target_folder = os.path.join(target_dir, folder_name)
@@ -68,36 +74,35 @@ def organize_files(folder_structure, source_dir, target_dir=None, copy=False):
                 try:
                     if not copy:
                         shutil.move(source_path, destination_path)
-                        manifest.append({"source": source_path, "destination": destination_path})
+                    elif os.path.isdir(source_path):  # documents can be whole subfolders
+                        shutil.copytree(source_path, destination_path, symlinks=True)
                     else:
-                        # Documents can be whole subfolders, not just files.
-                        if os.path.isdir(source_path):
-                            shutil.copytree(source_path, destination_path, symlinks=True)
-                        else:
-                            shutil.copy2(source_path, destination_path)
-                        manifest.append({"source": source_path, "destination": destination_path, "copy": True})
+                        shutil.copy2(source_path, destination_path)
                 except Exception as e:
                     logger.error(f"Error while {'copying' if copy else 'moving'} {file}: {str(e)}")
+                    continue
+
+                if log is None:
+                    # mkstemp: a unique name (O_EXCL), so two runs in the same
+                    # second never share a manifest. 0600, like the cache.
+                    fd, manifest_path = tempfile.mkstemp(
+                        prefix=f"{MANIFEST_PREFIX}{datetime.now():%Y%m%d-%H%M%S}-", suffix=".json", dir=target_dir)
+                    log = os.fdopen(fd, "w", encoding="utf-8")
+                    history["manifest"] = os.path.abspath(manifest_path)
+                    _record_history({**history, "files": None})  # so --undo last finds a run that never ends
+                # One line per move, flushed before the next one: whatever stops
+                # the run (Ctrl-C, an error, a killed app, even SIGKILL), every
+                # file already moved is in the manifest. ponytail: no fsync, so a
+                # power loss can still cut the last lines; fsync per move if
+                # that ever matters.
+                entry = {"source": source_path, "destination": destination_path}
+                log.write(json.dumps({**entry, "copy": True} if copy else entry) + "\n")
+                log.flush()
+                moved += 1
     finally:
-        # Written even when the loop stops early (Ctrl-C, an error, the app
-        # closed mid-apply): the files already moved must stay undoable.
-        # ponytail: a SIGKILL or power loss mid-run still leaves no manifest;
-        # append one line per move if that ever happens.
-        if manifest:
-            # mkstemp: a unique name (O_EXCL), so two runs in the same second
-            # never overwrite each other's manifest. 0600, like the cache.
-            fd, manifest_path = tempfile.mkstemp(
-                prefix=f"{MANIFEST_PREFIX}{datetime.now():%Y%m%d-%H%M%S}-", suffix=".json", dir=target_dir)
-            with os.fdopen(fd, "w") as f:
-                json.dump(manifest, f, indent=2)
-            _record_history({
-                "time": datetime.now().isoformat(timespec="seconds"),
-                "source_dir": os.path.abspath(source_dir),
-                "target_dir": os.path.abspath(target_dir),
-                "manifest": os.path.abspath(manifest_path),
-                "files": len(manifest),
-                "copy": copy,
-            })
+        if log:
+            log.close()
+            _record_history({**history, "files": moved})
     return manifest_path
 
 
@@ -115,18 +120,38 @@ def read_history():
     """Past organize runs, newest first (malformed lines skipped)."""
     if not os.path.exists(HISTORY_PATH):
         return []
-    entries = []
+    runs = {}
     with open(HISTORY_PATH, encoding="utf-8") as f:
         for line in f:
             try:
-                entries.append(json.loads(line))
+                entry = json.loads(line)
             except json.JSONDecodeError:
                 continue
-    return entries[::-1]
+            # A run writes a line when it starts moving and another when it
+            # ends: one entry per manifest, in start order, with the last values.
+            runs[entry.get("manifest")] = entry
+    return list(runs.values())[::-1]
+
+
+def read_manifest(path):
+    """A manifest's entries: one JSON object per line, appended as each file
+    moved (a line cut short by a crash is skipped), or a JSON list in
+    manifests written before that."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    if text.lstrip().startswith("["):
+        return json.loads(text)
+    entries = []
+    for line in text.splitlines():
+        try:
+            entries.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return entries
 
 
 def undo_organize(manifest_path):
-    """Reverses a previous organize_files run using its manifest JSON, and
+    """Reverses a previous organize_files run using its manifest, and
     returns (entries in the manifest, entries skipped).
 
     Moved entries go back to their source. Copied entries are deleted, but
@@ -135,8 +160,7 @@ def undo_organize(manifest_path):
     cluster folders holding nothing but the marker are removed, and so is the
     manifest itself if every entry was undone (kept otherwise, for a retry).
     """
-    with open(manifest_path) as f:
-        manifest = json.load(f)
+    manifest = read_manifest(manifest_path)
 
     skipped = 0
     for entry in manifest:
