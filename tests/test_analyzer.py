@@ -953,6 +953,28 @@ class TestRoadmapFeatures(unittest.TestCase):
         self.assertEqual(sorted(k for k in result if "/" in k), ["ab/a", "ab/b"])
         self.assertEqual(len(result["c"]), 24)
 
+    def test_a_mixed_top_level_folder_hands_its_subfolders_up(self):
+        """Three tight clusters and one far less coherent (two groups 90
+        degrees apart): its split goes to the top level, its leftover to
+        Misc - not "de/d", "de/e" and "de"."""
+        rng = np.random.default_rng(0)
+        emb = np.vstack([rng.normal(centre, 0.1, (6, 2)) for centre in ((10, 0), (0, 10), (-10, 0))]
+                        + [rng.normal((7, -7), 0.1, (6, 2)), rng.normal((-7, -7), 0.1, (6, 2)), [[0, -10]]])
+        files = [f"{letter}{i}" for letter in "abcde" for i in range(6)] + ["x"]
+
+        def cluster(embeddings, **kwargs):  # only the 13-file cluster is big enough to try
+            self.analyzer.k_scores = {"silhouette": [0.9]}
+            return np.array([0] * 6 + [1] * 6 + [-1])
+
+        def name(files, *args):
+            return "".join(sorted({f[0] for f in files}))
+        with patch.object(self.analyzer, "_cluster", side_effect=cluster), \
+                patch.object(self.analyzer, "_cluster_name", side_effect=name):
+            result = self.analyzer._organize_clusters(files, files, [0] * 6 + [1] * 6 + [2] * 6 + [3] * 13, emb,
+                                                      depth=2, silhouette=0.6)
+
+        self.assertEqual({k: len(v) for k, v in result.items()}, {"a": 6, "b": 6, "c": 6, "d": 6, "e": 6, MISC_FOLDER: 1})
+
     def test_keywords_far_from_the_cluster_centre_dont_name_it(self):
         # A signature's name tops YAKE's list but carries no topic.
         vectors = {"amadeu paz adriano": [0.0, 1.0], "seguro vida": [1.0, 0.0], "apolice": [0.9, 0.1]}

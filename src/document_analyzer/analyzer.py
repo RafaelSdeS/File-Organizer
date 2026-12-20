@@ -15,6 +15,7 @@ import time
 import unicodedata
 import urllib.request
 from collections import Counter
+from statistics import fmean, pstdev
 import numpy as np
 import logging
 
@@ -944,6 +945,23 @@ class DocumentAnalyzer:
         taken = set(re.split(r"[_/\s]+", parent.lower())) if parent else set()  # \s: names typed in the UI
         paths, texts, labels = np.asarray(paths, dtype=object), np.asarray(texts, dtype=object), np.asarray(labels)
 
+        # A top-level cluster far less coherent than the others (mean cosine
+        # to its centre below mean - std over the clusters, the app's
+        # "doubtful" cut) is a mix, not a topic: if it splits, its subfolders
+        # go to the top level and its leftovers to Misc, instead of sitting
+        # under a name that fits none of them. Measured 2026-12-19: on a real
+        # 185-entry Downloads only "Define_acer" (0.35, cut 0.40; its parts
+        # far apart on the map), the good parents at 0.44-0.47; on the demo
+        # capped at 4 folders only the economics + machine learning mix
+        # (0.27, cut 0.33).
+        coherence, weak = {}, float("-inf")
+        if not parent and depth > 1 and embeddings is not None:
+            clusters = {c: paths[labels == c].tolist() for c in set(labels.tolist()) - {-1}}
+            scores = _file_scores(paths.tolist(), embeddings, clusters)
+            coherence = {c: fmean(scores[f] for f in files) for c, files in clusters.items()}
+            if len(coherence) >= 3:
+                weak = fmean(coherence.values()) - pstdev(coherence.values())
+
         for cluster in dict.fromkeys(labels.tolist()):  # in order of first appearance
             mask = labels == cluster
             cluster_embeddings = None if embeddings is None else embeddings[mask]
@@ -959,8 +977,9 @@ class DocumentAnalyzer:
                                                min_files=MIN_SUBFOLDER)
                     clearer = self.k_scores and max(self.k_scores["silhouette"]) >= silhouette
                     if clearer and len(set(sub_labels.tolist()) - {-1}) >= 2:
-                        sub = self._organize_clusters(paths[mask], texts[mask], sub_labels, cluster_embeddings,
-                                                      depth - 1, name, max(self.k_scores["silhouette"]))
+                        sub = self._organize_clusters(paths[mask], texts[mask], sub_labels, cluster_embeddings, depth - 1,
+                                                      "" if coherence.get(cluster, 1.0) < weak else name,
+                                                      max(self.k_scores["silhouette"]))
                         for folder, files in sub.items():
                             folder_structure.setdefault(folder, []).extend(files)
                         continue

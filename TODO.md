@@ -83,6 +83,16 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
         rule set before measuring was "change it if 10,000 passes 4 GB", so
         no change; the uint8 fix is in the `ponytail:` note of
         `_consensus_labels`.
+      - A top-level folder that was a mix kept its subfolders under a name
+        fitting none of them ("Define_acer" on a real Downloads, its three
+        parts far apart on the map). Its coherence (mean cosine to centre)
+        was 0.35 against a cut of 0.40 (mean - std over the top level, the
+        app's "doubtful" rule); the good parents 0.44-0.47. Rule set before
+        measuring: hand the subfolders up only if the cut separates them.
+        It did, so `_organize_clusters` does: Downloads' Define_acer became
+        Chaves_arquivo (13) and Experiential_learning_lab (7), Misc 22 ->
+        29; the demo capped at 4 folders lost its economics + ML parent,
+        ARI unchanged at 0.917; the default demo has no subfolders.
 
 ## Correctness
 
