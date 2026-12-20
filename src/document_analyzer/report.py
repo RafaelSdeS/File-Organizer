@@ -17,6 +17,10 @@ GROUP_FILL = "#e3ecf8"
 BAND = "#ecebe7"
 SURFACE, INK, INK_2, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e4e3df"
 BLUES = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
+# The map names Misc's files only when there are this few: the demo's 4 read
+# well; a real 185-entry Downloads' 22 covered the folders' labels. The
+# hollow dots and the subtitle already say which files are in Misc.
+MISC_LABELS = 8
 
 # Sized for a README: ~9 in wide at 200 dpi is shown at ~880 px, so 11 pt
 # text stays readable after the downscale.
@@ -126,7 +130,7 @@ def _document_map(plt, paths, embeddings, folder_of, folders, out_dir):
             ax.scatter(pts[:, 0], pts[:, 1], s=46, facecolors=SURFACE, edgecolors=MUTED,
                        linewidths=1.5, zorder=3)
             misc_names = [os.path.splitext(p)[0] for p in paths if folder_of.get(p) == folder]
-            for (x, y), name in zip(pts, misc_names):
+            for (x, y), name in zip(pts, misc_names if len(misc_names) <= MISC_LABELS else []):
                 misc_labels.append(ax.annotate(name, (x, y), xytext=(6, -3), textcoords="offset points",
                             fontsize=8.5, color=INK_2, style="italic", va="top", zorder=6,
                             bbox={"facecolor": SURFACE, "edgecolor": "none", "alpha": 0.85, "pad": 1}))
