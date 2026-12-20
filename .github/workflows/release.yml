@@ -1,0 +1,56 @@
+name: App builds
+
+# The app as a download, for people without Python: a folder made by
+# PyInstaller, zipped per OS and attached to each published release.
+# Run it by hand (Actions -> App builds -> Run workflow) to get the zips as
+# workflow artifacts without making a release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # gh release upload
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, asset: file-organizer-linux.tar.gz}
+          - {os: windows-latest, asset: file-organizer-windows.zip}
+          - {os: macos-latest, asset: file-organizer-macos.zip}  # Apple Silicon
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Core only: no [audio] (audio and video are grouped by name) or [viz]
+      # (--report). The embedding model still downloads on the first run.
+      - run: pip install . pyinstaller
+      # --collect-data yake: its stopword lists. --copy-metadata: --version
+      # reads the installed version. sklearn and onnxruntime have hooks.
+      - run: pyinstaller --name file-organizer --windowed --noconfirm --collect-data yake --copy-metadata document-analyzer packaging/file_organizer.py
+      # Imports sklearn, onnxruntime and tokenizers (main.py loads them).
+      - if: runner.os == 'Linux'
+        run: dist/file-organizer/file-organizer --version && tar -czf ${{ matrix.asset }} -C dist file-organizer
+      - if: runner.os == 'Windows'
+        # A windowed exe: PowerShell doesn't wait for it on its own.
+        run: |
+          $run = Start-Process dist/file-organizer/file-organizer.exe -ArgumentList --version -Wait -PassThru
+          if ($run.ExitCode) { exit $run.ExitCode }
+          Compress-Archive dist/file-organizer ${{ matrix.asset }}
+      # ditto keeps the .app's symlinks, which a plain zip would copy.
+      - if: runner.os == 'macOS'
+        run: dist/file-organizer.app/Contents/MacOS/file-organizer --version && ditto -c -k --keepParent dist/file-organizer.app ${{ matrix.asset }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+      - if: github.event_name == 'release'
+        run: gh release upload ${{ github.event.release.tag_name }} ${{ matrix.asset }} --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

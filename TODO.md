@@ -520,9 +520,16 @@ No new pip dependency in any of them (the ONNX switch replaces two).
 - Not now (2026-12-17): **Benchmark against an LLM-per-file sorter** on
   the demo (ARI, time, RAM, run-to-run stability) — for the README's "why
   this one" claim.
-- Not now (2026-12-19): **An installer for people without Python**
-  (PyInstaller or Flatpak, built in CI). The app needs Python 3.12 + pipx
-  today; do it when someone non-technical actually asks.
+- [x] **An installer for people without Python** (2026-12-19).
+      PyInstaller (one folder, `--windowed`), built by
+      `.github/workflows/release.yml` on Linux, Windows and macOS for each
+      published release (or by hand: workflow_dispatch) and attached to it.
+      App only (no [audio]/[viz]); the model still downloads on first run.
+      Built locally in a clean env: 31 s, 246 MB (95 MB as .tar.gz),
+      `--version` 0.9.0, and the bundled app analyzed and named the demo
+      (YAKE's stopwords made it in via `--collect-data yake`). Windows and
+      macOS builds unverified until the workflow first runs. macOS: unsigned,
+      arm64 only. Flatpak not done: Linux only and far more work.
 
 ## Housekeeping
 

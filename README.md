@@ -74,7 +74,9 @@ The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.000
 
 ## Installation
 
-Requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
+**Without Python** (from the release after v0.9.0 on): download the app for your system from the [releases page](https://github.com/RafaelSdeS/File-Organizer/releases) (`file-organizer-linux.tar.gz`, `file-organizer-windows.zip` or `file-organizer-macos.zip`, about 100 MB), unpack it and run `file-organizer` inside. The command line, audio and video transcription and `--report` aren't in it: for those, install it with Python as below. On macOS the app isn't signed, so the first time right-click it and choose Open; it's built for Apple Silicon.
+
+**With Python:** requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
 
 ```bash
 pipx install "document-analyzer[viz] @ git+https://github.com/RafaelSdeS/File-Organizer@v0.9.0"   # [viz,audio] for audio and video too
