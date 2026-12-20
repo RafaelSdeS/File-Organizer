@@ -66,6 +66,23 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
         the move finish; the status says how many of the files moved, and a
         failed or partial undo says so in the window (it pointed to "the
         log", which a menu launch or Windows doesn't show).
+- [x] **Second pass (2026-12-19).**
+      - A SIGKILL skips the `finally` that wrote the manifest. Now one
+        flushed JSON line per move (`read_manifest` reads the old JSON lists
+        too); the history gets a line at the first move (so `--undo last`
+        finds a run that never ended) and one at the end, and
+        `read_history` keeps one entry per manifest.
+      - The app's Undo ran on the Tk thread: now `_background(daemon=False)`
+        like Apply.
+      - The map of a real 185-entry Downloads was unreadable: Misc's 22
+        names covered the folders' labels. Misc's files are named only when
+        there are 8 or fewer (`MISC_LABELS`).
+      - Memory, never measured past 2,000 entries. Synthetic embeddings,
+        the clustering stage alone: 2,000 entries 0.36 GB / 31 s, 5,000
+        1.0 GB / 54 s, 10,000 3.3 GB / 96 s (~12 GB at 20,000, by n^2). The
+        rule set before measuring was "change it if 10,000 passes 4 GB", so
+        no change; the uint8 fix is in the `ponytail:` note of
+        `_consensus_labels`.
 
 ## Correctness
 

@@ -216,8 +216,13 @@ def _consensus_labels(embeddings, k, runs=CONSENSUS_RUNS):
     over subsamples) 0.39-0.40, and n_init 10 -> 50 0.41, each costing the
     demo up to 0.05. Cutting at "together in most runs" instead of at k:
     0.59, but Misc 18 -> 53 and the mix's ARI 0.22.
-    ponytail: an n x n matrix (n = 2,000: 32 MB), like _misc_labels'
-    silhouette_samples; sample the runs' pairs if folders get bigger.
+    ponytail: an n x n matrix, like _misc_labels' silhouette_samples.
+    Measured 2026-12-19 on synthetic embeddings (this whole stage: k, the
+    runs, Misc): 2,000 entries 0.36 GB peak and 31 s, 5,000 1.0 GB and
+    54 s, 10,000 3.3 GB and 96 s - so ~12 GB at 20,000. Count with a uint8
+    `labels[:, None] == labels` instead of float64 one-hot products if a
+    folder that big ever shows up (entries are a folder's direct entries;
+    a subfolder is one).
     """
     together = np.zeros((len(embeddings), len(embeddings)))
     for seed in range(runs):

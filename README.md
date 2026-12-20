@@ -66,7 +66,7 @@ The demo texts are the opening sections of Wikipedia articles, CC BY-SA 4.0 (see
 
 ### Speed
 
-On a laptop CPU, about 2,000 files (a third of them PDFs) take about 4 minutes, two thirds of it computing the embeddings. Only the first 5,000 characters of each file are read, since the model sees about 512 tokens anyway. With `--verbose` or the default logging, each stage reports its time.
+On a laptop CPU, about 2,000 files (a third of them PDFs) take about 4 minutes, two thirds of it computing the embeddings. Only the first 5,000 characters of each file are read, since the model sees about 512 tokens anyway. With `--verbose` or the default logging, each stage reports its time. Memory grows with the square of the number of entries directly in the folder (a subfolder is one): clustering 10,000 of them peaks at 3.3 GB and takes about 1.5 minutes, on top of reading and embedding.
 
 Embeddings are cached in `~/.cache/file-organizer/embeddings.sqlite` (readable only by you; entries unused for 90 days are dropped; `--no-cache` skips it, deleting the file clears it). A second run on the same folder embeds nothing and doesn't even load the model: on the demo, embedding goes from 8 s to 0 and the whole run takes about 5 s. The same file keeps the text extracted from PDFs and images (parsing and OCR are the slow part of reading), keyed by a hash of each file's bytes, so a moved or renamed file is still found: on 134 real PDFs a second run reads them in 0.1 s instead of 10 s and takes 3 s in all instead of 14. Transcriptions of audio and video are kept too, keyed by each file's size, first and last MiB: on 9 screen recordings a second run takes 1.3 s instead of 16.
 
