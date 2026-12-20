@@ -7,6 +7,7 @@ The look is our own - ttk's clam theme, recoloured, light or dark - so it is
 the same on Windows, macOS and Linux.
 """
 import configparser
+import json
 import locale
 import logging
 import os
@@ -134,7 +135,11 @@ PT = {
     "Copy {n} files into {f} folders in {dir}?": "Copiar {n} arquivos para {f} pastas em {dir}?",
     "Move {n} files into {f} folders in {dir}?": "Mover {n} arquivos para {f} pastas em {dir}?",
     "Done. You can undo it from History.": "Pronto. Dá para desfazer pelo Histórico.",
+    "Done: {moved} of {n} files. The rest were left where they were. You can undo it from History.":
+        "Pronto: {moved} de {n} arquivos. Os outros ficaram onde estavam. Dá para desfazer pelo Histórico.",
     "Nothing was moved.": "Nada foi movido.",
+    "Moving files…": "Movendo arquivos…",
+    "Copying files…": "Copiando arquivos…",
     "When": "Quando",
     "Files": "Arquivos",
     "Where": "Onde",
@@ -145,7 +150,8 @@ PT = {
     "No runs yet.": "Nenhuma execução ainda.",
     "Put these files back where they were?": "Devolver estes arquivos para onde estavam?",
     "Undone.": "Desfeito.",
-    "Partly undone: some files were skipped (see the log).": "Desfeito em parte: alguns arquivos foram pulados (veja o log).",
+    "Partly undone: {k} of {n} files were skipped, as they were moved or changed since.":
+        "Desfeito em parte: {k} de {n} arquivos foram pulados, pois foram movidos ou alterados depois.",
 }
 
 
@@ -707,9 +713,11 @@ class App(tk.Tk):
     def _buttons(self):
         return self.analyze_button, self.apply_button, self.split_button, self.welcome_button
 
-    def _background(self, work, done):
-        """Run work() in a thread; done(result) runs back on the Tk thread."""
-        self.busy = True
+    def _background(self, work, done, label="Analyzing…", daemon=True):
+        """Run work() in a thread; done(result) runs back on the Tk thread.
+        daemon=False for work that must not be cut off when the window
+        closes (moving files): Python then waits for it before exiting."""
+        self.busy, self.busy_label = True, label
         self.progress.message = ""
         self.bar.grid()
         self.bar.start(12)
@@ -721,11 +729,11 @@ class App(tk.Tk):
                 self.jobs.put((done, work(), None))
             except Exception as e:  # shown in the window; the app keeps running
                 self.jobs.put((done, None, e))
-        threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=run, daemon=daemon).start()
 
     def _poll(self):
         if self.busy and self.progress.message:
-            self._status(f"{t('Analyzing…')} {self.progress.message}")
+            self._status(f"{t(self.busy_label)} {self.progress.message}")
         try:
             while True:
                 done, result, error = self.jobs.get_nowait()
@@ -1244,15 +1252,27 @@ class App(tk.Tk):
         count = sum(len(files) for files in folders.values())
         if not messagebox.askyesno(t("Apply"), t(question, n=count, f=len(folders), dir=self.plan["target"]), parent=self):
             return
-        try:
-            manifest = organize_files(folders, self.plan["source"], self.plan["target"], copy=copy)
-        except Exception as e:
-            return messagebox.showerror(t("Apply"), str(e), parent=self)
+        # In a thread, so a long copy doesn't freeze the window (and tempt a
+        # force quit mid-move); not a daemon, so closing the window lets the
+        # move finish and write its manifest.
+        source, target = self.plan["source"], self.plan["target"]
+        self._status(t("Copying files…" if copy else "Moving files…"))
+        self._background(lambda: organize_files(folders, source, target, copy=copy),
+                         lambda manifest: self._applied(manifest, count),
+                         label="Copying files…" if copy else "Moving files…", daemon=False)
+
+    def _applied(self, manifest, count):
         self.apply_button.state(["disabled"])  # the plan describes files that have moved; analyze again
         self.plan = None
         self._update_apply()
         self._step(2)
-        self._status(t("Done. You can undo it from History.") if manifest else t("Nothing was moved."))
+        if not manifest:
+            return self._status(t("Nothing was moved."))
+        with open(manifest, encoding="utf-8") as f:
+            moved = len(json.load(f))
+        self._status(t("Done. You can undo it from History.") if moved == count else
+                     t("Done: {moved} of {n} files. The rest were left where they were. You can undo it from History.",
+                       moved=moved, n=count))
 
     def show_history(self):
         window = tk.Toplevel(self)
@@ -1298,8 +1318,14 @@ class App(tk.Tk):
                 return
             if not messagebox.askyesno(t("Undo"), t("Put these files back where they were?"), parent=window):
                 return
-            undo_organize(manifest)
-            self._status(t("Undone.") if not os.path.exists(manifest) else t("Partly undone: some files were skipped (see the log)."))
+            try:
+                total, skipped = undo_organize(manifest)
+            except Exception as e:  # no console to read a traceback in (menu launch, Windows)
+                messagebox.showerror(t("Undo"), str(e), parent=window)
+            else:
+                self._status(t("Undone.") if not skipped else
+                             t("Partly undone: {k} of {n} files were skipped, as they were moved or changed since.",
+                               k=skipped, n=total))
             load()
 
         table.bind("<<TreeviewSelect>>", refresh)

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "document-analyzer"
 version = "0.9.0"
-description = "AI-powered CLI that clusters and organizes files by content similarity"
+description = "Local CLI and desktop app that sorts documents into folders by content"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -19,6 +19,10 @@ dependencies = [
     "pypdf==7.1.1",
     "chardet==7.5.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/RafaelSdeS/File-Organizer"
+Issues = "https://github.com/RafaelSdeS/File-Organizer/issues"
 
 [project.optional-dependencies]
 audio = ["faster-whisper==1.2.1", "av==19.1.0"]

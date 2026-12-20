@@ -719,6 +719,61 @@ class TestDocumentAnalyzer(unittest.TestCase):
         finally:
             shutil.rmtree(source_dir, ignore_errors=True)
 
+    def test_undo_keeps_a_copy_that_was_edited(self):
+        source_dir = Path("test_copy_edited_source")
+        try:
+            source_dir.mkdir(exist_ok=True)
+            for name in ("a.txt", "b.txt"):
+                (source_dir / name).write_text(name)
+            (source_dir / "sub").mkdir()
+            (source_dir / "sub" / "inner.txt").write_text("inner")
+            manifest_path = organize_files(
+                {"Cluster_one": ["a.txt", "b.txt", "sub"]}, str(source_dir), copy=True
+            )
+            copies = source_dir / "Cluster_one"
+            (copies / "a.txt").write_text("edited a")
+            (copies / "sub" / "inner.txt").write_text("edited inner")
+
+            self.assertEqual(undo_organize(manifest_path), (3, 2))
+
+            self.assertEqual((copies / "a.txt").read_text(), "edited a")
+            self.assertEqual((copies / "sub" / "inner.txt").read_text(), "edited inner")
+            self.assertFalse((copies / "b.txt").exists())  # untouched: removed
+            self.assertTrue(os.path.exists(manifest_path))
+        finally:
+            shutil.rmtree(source_dir, ignore_errors=True)
+
+    def test_interrupted_run_still_writes_manifest(self):
+        """Ctrl-C mid-run (not an Exception, so not caught per file): the
+        files already moved must still be in a manifest undo can replay."""
+        source_dir = Path("test_interrupted_source")
+        real_move = shutil.move
+        calls = []
+
+        def move_then_interrupt(src, dst):
+            calls.append(src)
+            if len(calls) > 1:
+                raise KeyboardInterrupt
+            return real_move(src, dst)
+
+        try:
+            source_dir.mkdir(exist_ok=True)
+            for name in ("a.txt", "b.txt"):
+                (source_dir / name).write_text(name)
+            with patch("src.document_analyzer.organize.shutil.move", side_effect=move_then_interrupt), \
+                    self.assertRaises(KeyboardInterrupt):
+                organize_files({"Cluster_one": ["a.txt", "b.txt"]}, str(source_dir))
+
+            manifests = list(source_dir.glob(".file_organizer_manifest_*.json"))
+            self.assertEqual(len(manifests), 1)
+            self.assertEqual(len(json.loads(manifests[0].read_text())), 1)
+            undo_organize(str(manifests[0]))
+            self.assertEqual((source_dir / "a.txt").read_text(), "a.txt")
+            self.assertTrue((source_dir / "b.txt").exists())
+            self.assertFalse((source_dir / "Cluster_one").exists())
+        finally:
+            shutil.rmtree(source_dir, ignore_errors=True)
+
 class TestRoadmapFeatures(unittest.TestCase):
     """Cache, --into, scores, hierarchy, local-LLM names, OCR and sensitive
     flags, with TestDocumentAnalyzer's setUp (mocked model, temp cache and

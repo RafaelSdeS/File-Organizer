@@ -1,0 +1,12 @@
+# Every dependency is pinned with ==, so without this no fix ever arrives.
+# pip at / covers both pyproject.toml and requirements.txt.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

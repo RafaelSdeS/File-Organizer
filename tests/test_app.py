@@ -42,7 +42,7 @@ class TestApp(unittest.TestCase):
         for patcher in (
             patch.object(app_module, "PORTUGUESE", False),
             # Run the background work at once, on this thread.
-            patch.object(app_module.App, "_background", lambda self, work, done: done(work())),
+            patch.object(app_module.App, "_background", lambda self, work, done, **kw: done(work())),
             patch("src.document_analyzer.organize.HISTORY_PATH", os.path.join(self.source, "history.jsonl")),
             patch.object(app_module, "THEME_PATH", os.path.join(self.source, "state", "theme")),
         ):

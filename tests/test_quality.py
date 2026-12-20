@@ -38,6 +38,11 @@ SINGLE_LANGUAGE_FLOORS = {"pt": 0.72, "en": 0.9}
 # consensus; 0.779 before it (0.630 on CI's Linux runner, where a 14-file
 # folder split on one and not the other); 0.388 without subfolders.
 CAPPED_FLOOR = 0.5
+# --into with the first file of each topic held out of a by-topic archive:
+# how many of the 8 go back to their topic's folder. Measured 8 (2026-12-19);
+# holding out the 2nd/3rd/4th file instead: 6, 8, 8 - the README's 30 of 32.
+# The 2nd split's misses: buraco-negro to Misc, diabetes to a new folder.
+INTO_FLOOR = 7
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
@@ -143,6 +148,29 @@ class TestDemoQuality(unittest.TestCase):
         topics = [self.truth[f]["topic"] if self.truth[f]["topic"] != "one-off" else f for f in files]
         ari = adjusted_rand_score(topics, [folder_of[f] for f in files])
         self.assertGreaterEqual(ari, CAPPED_FLOOR, f"folders: {folders}")
+
+    def test_into_files_held_out_documents_back(self):
+        from src.document_analyzer.analyzer import DocumentAnalyzer
+
+        by_topic = {}
+        for f in sorted(self.truth):
+            by_topic.setdefault(self.truth[f]["topic"], []).append(f)
+        one_offs = by_topic.pop("one-off")
+        held_out = {files[0]: topic for topic, files in by_topic.items()}
+        cache = patch("src.document_analyzer.analyzer.CACHE_PATH", os.path.join(self.cache_dir.name, "cache.sqlite"))
+        with tempfile.TemporaryDirectory() as archive, tempfile.TemporaryDirectory() as new, cache:
+            for topic, files in by_topic.items():
+                os.mkdir(os.path.join(archive, topic))
+                for f in files[1:]:
+                    shutil.copy(os.path.join(DEMO, f), os.path.join(archive, topic))
+            for f in [*held_out, *one_offs]:
+                shutil.copy(os.path.join(DEMO, f), new)
+            folders = DocumentAnalyzer().analyze_directory(new, into=archive)
+        folder_of = {path: name for name, paths in folders.items() for path in paths}
+        back = sum(folder_of.get(f) == topic for f, topic in held_out.items())
+        self.assertGreaterEqual(back, INTO_FLOOR, f"folders: {folders}")
+        # The README: none of the demo's one-offs went into a topic folder.
+        self.assertEqual([f for f in one_offs if folder_of.get(f) in by_topic], [], f"folders: {folders}")
 
     def test_report_renders(self):
         from src.document_analyzer.report import save_report

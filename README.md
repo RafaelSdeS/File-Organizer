@@ -112,7 +112,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `-y, --yes` | Skip the confirmation prompt |
 | `--target-dir DIR` | Put the organized folders here instead of in place |
 | `--copy` | Copy instead of move; originals stay where they are |
-| `--undo MANIFEST` | Revert a previous run (`--undo last`: the newest one not yet undone). Moved files go back, copies are deleted (never the last copy), and the emptied folders and the manifest are removed |
+| `--undo MANIFEST` | Revert a previous run (`--undo last`: the newest one not yet undone). Moved files go back, copies are deleted (never the last copy, nor one edited since), and the emptied folders and the manifest are removed |
 | `--history` | List past runs, newest first, with the command to undo each one (kept in `~/.local/state/file-organizer/history.jsonl`) |
 | `--ui` | Open the app to analyze, review, edit and apply (see below); `file-organizer` does the same |
 | `--theme auto\|light\|dark` | The app's colours; `auto` (default) follows the system |
@@ -135,7 +135,7 @@ organize-files --undo ~/Downloads/.file_organizer_manifest_<timestamp>.json
 | `--verbose` / `--quiet` | DEBUG / WARNING logging (default INFO, which also shows progress lines and stage timings) |
 | `--version` | Print the installed version |
 
-**Safety.** Nothing moves without confirmation (or `-y`). An existing file is never overwritten. Folders created by a previous run are marked and skipped on the next run. Every run writes an undo manifest and a line in the history. Files that contain a CPF (check digits verified) or a card number (Luhn) are flagged in the output, the plan and the app, so you know where your ID scans ended up. They are only flagged, never moved on that basis.
+**Safety.** Nothing moves without confirmation (or `-y`). An existing file is never overwritten. Folders created by a previous run are marked and skipped on the next run. Every run writes an undo manifest and a line in the history, even one cut short by Ctrl-C or an error. Files that contain a CPF (check digits verified) or a card number (Luhn) are flagged in the output, the plan and the app, so you know where your ID scans ended up. They are only flagged, never moved on that basis.
 
 **Network.** After the first run, nothing goes over the network. The embedding model (~470 MB) is downloaded from huggingface.co once, pinned to a fixed revision; every later run loads it from the local cache without even checking for updates. The speech model ([`faster-whisper-base`](https://huggingface.co/Systran/faster-whisper-base), ~150 MB, also pinned) is downloaded the same way, once, and only if you organize audio or video. This is tested, not just promised: `tests/test_quality.py` blocks and records every non-loopback connection and DNS lookup while it builds the analyzer and organizes the demo, and fails if anything tried. The app opens no network port at all, and `--llm-names` talks only to 127.0.0.1:11434, never through a proxy.
 
@@ -158,8 +158,6 @@ It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install pytho
 ```
 0 9 * * * organize-files ~/Downloads --into ~/Documents -y --quiet
 ```
-
-In a test that took 10 files out of an organized demo, 9 went back to their folder; the tenth came from a folder left with a single file and went to `Misc`.
 
 ### Editing the plan
 

@@ -49,6 +49,24 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
       and skips folders it created itself (e.g. a marker file dropped in each
       cluster folder on creation).
 
+- [x] **Gaps in "never overwrites" and undo (2026-12-19).**
+      - The manifest was written after the last move: Ctrl-C (a
+        KeyboardInterrupt, not caught per file), an error or a killed app
+        left the files already moved with no manifest and no `--undo`. Now
+        written in a `finally`. A SIGKILL or power loss mid-run still loses
+        it (`ponytail:` note in `organize_files`).
+      - Undo of `--copy` deleted a copy the user had edited since. Now only
+        an unchanged copy goes (`_unchanged`: `filecmp`, stat first since
+        copy2 keeps mtimes; subfolders compared whole).
+      - `exists` let a dangling symlink at the destination be replaced (and
+        copy2 write through it): `lexists`. Two runs into one target in the
+        same second wrote the same manifest name: `mkstemp`.
+      - The app moved files on the Tk thread: a long `--copy` froze the
+        window. Now `_background(daemon=False)`, so closing the window lets
+        the move finish; the status says how many of the files moved, and a
+        failed or partial undo says so in the window (it pointed to "the
+        log", which a menu launch or Windows doesn't show).
+
 ## Correctness
 
 - [x] **Off-by-one in cluster-count search.** `_find_optimal_clusters`
@@ -475,6 +493,9 @@ No new pip dependency in any of them (the ONNX switch replaces two).
 - Not now (2026-12-17): **Benchmark against an LLM-per-file sorter** on
   the demo (ARI, time, RAM, run-to-run stability) — for the README's "why
   this one" claim.
+- Not now (2026-12-19): **An installer for people without Python**
+  (PyInstaller or Flatpak, built in CI). The app needs Python 3.12 + pipx
+  today; do it when someone non-technical actually asks.
 
 ## Housekeeping
 
@@ -503,8 +524,17 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       0.03 s; `XML_BYTES_PER_CHAR`); the README's `pip install` fails outside
       a venv on Debian/Ubuntu (now pipx); Dependabot alerts and security
       updates were off (on, in the repo settings, no `dependabot.yml`: add
-      one for version updates, ignoring vosk 0.3.45); CI's newest Python
+      one for version updates); CI's newest Python
       was 3.13 (now 3.14; no 3.15 wheels of numpy/sklearn/onnxruntime yet).
+- [x] **Gaps found 2026-12-19, second pass**: `.github/dependabot.yml`
+      (pip + github-actions, weekly; vosk is gone, nothing to ignore);
+      pyproject's description still said "AI-powered CLI" (now the app
+      too) and had no `[project.urls]`; the README repeated --into's
+      "9 of 10 went back", never reproducible (see Clustering quality), and
+      no test checked --into's numbers (now
+      `test_into_files_held_out_documents_back` in test_quality.py). Not
+      renaming the `document-analyzer` distribution: no PyPI release
+      planned (decided 2026-12-19).
 
 ## Explicitly not doing (considered, rejected — don't re-propose without new info)
 
