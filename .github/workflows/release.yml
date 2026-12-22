@@ -46,7 +46,7 @@ jobs:
       # ditto keeps the .app's symlinks, which a plain zip would copy.
       - if: runner.os == 'macOS'
         run: dist/file-organizer.app/Contents/MacOS/file-organizer --version && ditto -c -k --keepParent dist/file-organizer.app ${{ matrix.asset }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
