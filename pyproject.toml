@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "document-analyzer"
-version = "0.9.0"
+version = "0.10.0"
 description = "Local CLI and desktop app that sorts documents into folders by content"
 readme = "README.md"
 license = { file = "LICENSE" }
