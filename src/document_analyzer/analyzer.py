@@ -333,8 +333,8 @@ def _text_key(path):
     text read from it (installing tesseract makes scans readable). The
     last part is the readers' version: bump it when read_file's PDF or OCR
     output changes (2: accents joined; 3: OCR keeps confident words; 4: pypdf
-    7.2.0, which changed 56 of 381 real PDFs: fewer false line breaks), or
-    the speech reader's (1).
+    7.2.0, which changed 56 of 381 real PDFs: fewer false line breaks; 5:
+    pypdf 7.4.2, 41 of 381), or the speech reader's (1).
 
     Audio and video hash their size and first and last MiB, not every
     byte: hashing runs at ~2 GB/s from the page cache (far slower from a
@@ -355,7 +355,7 @@ def _text_key(path):
             digest = hashlib.file_digest(f, "sha256").hexdigest()
     except OSError:
         return None
-    return f"{digest}:{READ_CHARS}:{bool(TESSERACT)}:4"
+    return f"{digest}:{READ_CHARS}:{bool(TESSERACT)}:5"
 
 
 def _close_text_cache(db):

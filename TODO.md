@@ -579,7 +579,9 @@ No new pip dependency in any of them (the ONNX switch replaces two).
         three systems after it.
       - pypdf 7.2.0 (GHSA-vxwm-8m4v-3m2w, high) reads 56 of 381 real PDFs
         differently: about 10,000 fewer false line breaks, no file with
-        fewer words, 7 with more. Text cache version 3 -> 4.
+        fewer words, 7 with more. Text cache version 3 -> 4. After the
+        release, 7.4.2: 41 of 381 differ from 7.2.0, none by OCR, none with
+        over 5% fewer words, 2 with over 5% more. Version 4 -> 5.
       - scikit-learn 1.10.0 and numpy 2.5.5: the demo's folders are the
         same. Its agreement is 0.896 with each one-off as its own topic
         (the README's 0.90) and 0.912 with the four as one (the 0.91 in
