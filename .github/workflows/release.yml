@@ -18,9 +18,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, asset: file-organizer-linux.tar.gz}
-          - {os: windows-latest, asset: file-organizer-windows.zip}
-          - {os: macos-latest, asset: file-organizer-macos.zip}  # Apple Silicon
+          # start: opens the app on the demo the way a double click does.
+          - os: ubuntu-latest
+            asset: file-organizer-linux.tar.gz
+            start: xvfb-run -a dist/file-organizer/file-organizer examples/demo &
+          # Start-Process: run from bash directly, the exe would inherit a
+          # stderr that a double click doesn't give it.
+          - os: windows-latest
+            asset: file-organizer-windows.zip
+            start: pwsh -Command "Start-Process dist/file-organizer/file-organizer.exe examples/demo"
+          - os: macos-latest  # Apple Silicon
+            asset: file-organizer-macos.zip
+            start: open dist/file-organizer.app --args "$PWD/examples/demo"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +55,21 @@ jobs:
       # ditto keeps the .app's symlinks, which a plain zip would copy.
       - if: runner.os == 'macOS'
         run: dist/file-organizer.app/Contents/MacOS/file-organizer --version && ditto -c -k --keepParent dist/file-organizer.app ${{ matrix.asset }}
+      # A user's first run: no model yet and, on Windows, no console. The
+      # demo's 68 vectors reach the cache only after the model downloaded, the
+      # files were read and onnxruntime ran.
+      - name: First run
+        shell: bash
+        run: |
+          ${{ matrix.start }}
+          for i in $(seq 60); do
+            n=$(python -c "import os, sqlite3; print(sqlite3.connect(os.path.expanduser('~/.cache/file-organizer/embeddings.sqlite')).execute('select count(*) from docs').fetchone()[0])" 2>/dev/null || true)
+            [ "${n:-0}" -ge 68 ] && exit 0
+            sleep 5
+          done
+          echo "No embeddings after 5 minutes. Downloaded so far:"
+          ls -RL ~/.cache/huggingface ~/.cache/file-organizer
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
