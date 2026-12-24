@@ -69,6 +69,14 @@ class TestMainCLI(unittest.TestCase):
             console.flush()
         self.assertIn(b"? Cluster_one", raw.getvalue())
 
+    def test_progress_bars_work_without_a_console(self):
+        """pythonw and the windowed .exe have no stderr: the model download's
+        progress bar crashed writing to it, so the first run always failed."""
+        from tqdm import tqdm
+        with patch('sys.stderr', None):
+            self._run(["some/dir", "--dry-run"])
+            tqdm(total=1, disable=None).close()  # as huggingface_hub makes it
+
     def test_folders_flag_takes_a_count_or_names(self):
         self._run(["some/dir", "--folders", "5", "--dry-run"])
         self.mock_analyzer.analyze_directory.assert_called_with("some/dir", into=None, folders=5)

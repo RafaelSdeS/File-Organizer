@@ -84,6 +84,10 @@ def parse_args():
 
 
 def main():
+    # No console (the windowed .exe, pythonw): stderr is None, and the model
+    # download's progress bar (tqdm) crashes writing to it.
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
     # A Windows console or pipe may use a legacy code page that can't show
     # the folder icon or a filename's characters; print "?" instead of crashing.
     for stream in (sys.stdout, sys.stderr):
