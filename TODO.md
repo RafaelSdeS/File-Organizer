@@ -585,12 +585,13 @@ No new pip dependency in any of them (the ONNX switch replaces two).
         (the README's 0.90) and 0.912 with the four as one (the 0.91 in
         the consensus item).
       - tokenizers 1.0 waits for faster-whisper (1.2.1 needs <1).
-- [ ] **The map's t-SNE crawls on a busy machine.** It uses a thread per
-      core, and with the CPU taken by other programs (load ~40 on 20 cores)
-      those threads wait for each other: over 40 s for the demo's 68 files,
-      0.5 s with `OMP_NUM_THREADS=1`. The app shows "Analyzing" all along.
-      Same with scikit-learn 1.9.0. Not measured on a big folder, where more
-      threads may pay off.
+- [x] **The map's t-SNE crawled on a busy machine (2026-12-24).** It used a
+      thread per core, and with the CPU taken by other programs those
+      threads wait for each other: the app showed "Analyzing" for over 40 s
+      on the demo's 68 files. Now one thread (`threadpool_limits` in
+      `tsne_xy`, same charts byte for byte). At load ~35 on 20 cores: 68
+      files 0.9 s with 1 thread, 2.7 s with 4, over 22 s with 20; 2,000
+      files 17 s with 1, over 22 s with 4 or 20. Idle machine not measured.
 
 ## Explicitly not doing (considered, rejected — don't re-propose without new info)
 

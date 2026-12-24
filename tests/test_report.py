@@ -2,12 +2,13 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.document_analyzer.report import _group_outline, save_report
+from src.document_analyzer.report import _group_outline, save_report, tsne_xy
 
 
 class TestSaveReport(unittest.TestCase):
@@ -42,6 +43,19 @@ class TestSaveReport(unittest.TestCase):
     def test_requires_a_run(self):
         with self.assertRaises(ValueError):
             save_report(None, {}, "unused")
+
+    def test_map_uses_one_thread(self):
+        """With one per core, a busy machine stalled the app's analysis."""
+        from sklearn.manifold import TSNE
+        from threadpoolctl import threadpool_info
+        threads = []
+
+        def fit_transform(tsne, X):
+            threads.extend(lib["num_threads"] for lib in threadpool_info())
+            return X[:, :2]
+        with patch.object(TSNE, "fit_transform", fit_transform):
+            tsne_xy(np.random.default_rng(0).random((9, 5)))
+        self.assertEqual(set(threads), {1})
 
     def test_group_outline_handles_degenerate_groups(self):
         """1 point, 2 points and collinear points have no convex hull; they

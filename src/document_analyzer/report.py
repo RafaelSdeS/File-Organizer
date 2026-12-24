@@ -110,12 +110,20 @@ def tsne_xy(embeddings):
     t-SNE keeps each file's nearest neighbours near it, which is the question
     here ("did similar files land together?"). Fixed seed, so the same run
     always draws the same map.
+
+    One thread: by default it takes one per core, and when other programs
+    keep the CPU busy they wait for each other at every step. At load ~35 on
+    20 cores: 68 files 0.9 s with 1 thread, 2.7 s with 4, over 22 s with 20;
+    2,000 files 17 s with 1, over 22 s with 4 or 20. ponytail: an idle
+    machine may do big folders faster with more threads (not measured).
     """
     from sklearn.manifold import TSNE
+    from threadpoolctl import threadpool_limits  # a dependency of scikit-learn
 
     n = len(embeddings)
-    xy = TSNE(n_components=2, metric="cosine", init="pca", random_state=0,
-              perplexity=max(2, min(30, (n - 1) // 3))).fit_transform(embeddings)
+    with threadpool_limits(1):
+        xy = TSNE(n_components=2, metric="cosine", init="pca", random_state=0,
+                  perplexity=max(2, min(30, (n - 1) // 3))).fit_transform(embeddings)
     return (xy - xy.min(axis=0)) / np.ptp(xy, axis=0).clip(1e-9)
 
 
