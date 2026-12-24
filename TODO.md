@@ -434,8 +434,10 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 ## Roadmap: why use this over an LLM-per-file sorter (plan of 2026-11-19)
 
 The local competitors (Local-File-Organizer, AI File Sorter, LlamaFS,
-SlothSort...) ask an LLM about each file: hours per 1,000 files, a 2-7 GB
-model, generic categories, several with cloud fallbacks. This one sees the
+SlothSort...) ask an LLM about each file: a 2-7 GB model, generic
+categories, several with cloud fallbacks. (This said "hours per 1,000
+files", never measured; on a GPU it looks like minutes, see the benchmark
+item below.) This one sees the
 whole collection, runs on a CPU in minutes and measures its own quality.
 The items below make "local, provable, learns from your folders" visible.
 No new pip dependency in any of them (the ONNX switch replaces two).
@@ -517,9 +519,28 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       ~130 MB vs ~900 MB. Batch 32 was 15% faster but peaked at 2.9 GB, so
       batch 8. The int8 model was 38% faster but 0.987 cosine: rejected.
       Lost: automatic CUDA (onnxruntime-gpu if ever needed).
-- Not now (2026-12-17): **Benchmark against an LLM-per-file sorter** on
-  the demo (ARI, time, RAM, run-to-run stability) — for the README's "why
-  this one" claim.
+- [ ] **Benchmark against an LLM-per-file sorter**, for the README's "why
+      this one" claim. Started 2026-12-24, no LLM result yet:
+      `examples/benchmark_llm.py` is written; the full run is waiting for a
+      machine with free memory.
+      - Setup: Qwen3.5-9B Q4 on llama.cpp, all on an RTX 4060 laptop GPU
+        (5.4 GB of its 8), asked for a folder per file, without and with
+        the list of folders made so far. 10 demo files took 5.8 s, with the
+        same folders when asked again in reverse order.
+      - Our side on the demo: agreement 0.896, stability 0.94 and 0.90,
+        27 s without the cache at load 20, 1.5 GB peak.
+      - The first run ran a 16 GB machine out of memory and got other
+        programs killed: llama-server keeps past prompts in up to 8 GB of
+        RAM. `--cache-ram 0` turns that off; still, check its memory on a
+        few files before a full run.
+      - Second set, since the demo was used to tune this tool: up to 15
+        documents (pdf, docx, pptx, odt, rtf, md, txt, html; no duplicates)
+        from each project in ~/Documents, `random.Random(0).sample` of the
+        sorted paths, the project as the topic: 162 files, 11 projects.
+      - Decided before measuring: one side groups better only if its
+        agreement is over 0.05 higher on both sets; the prompt doesn't
+        change after seeing scores; times say GPU or CPU and the load; if
+        the LLM wins, the README stops implying otherwise.
 - [x] **An installer for people without Python** (2026-12-19).
       PyInstaller (one folder, `--windowed`), built by
       `.github/workflows/release.yml` on Linux, Windows and macOS for each
@@ -587,6 +608,11 @@ No new pip dependency in any of them (the ONNX switch replaces two).
         (the README's 0.90) and 0.912 with the four as one (the 0.91 in
         the consensus item).
       - tokenizers 1.0 waits for faster-whisper (1.2.1 needs <1).
+- [ ] **Move and undo by hand in the Windows .exe.** CI opens it and
+      analyzes the demo, but nobody has clicked Apply and Undo there. With
+      tesseract installed, see whether a console window flashes for each
+      image; if so, `creationflags=subprocess.CREATE_NO_WINDOW` in the two
+      `subprocess.run` calls of `utils.py`.
 - [x] **The map's t-SNE crawled on a busy machine (2026-12-24).** It used a
       thread per core, and with the CPU taken by other programs those
       threads wait for each other: the app showed "Analyzing" for over 40 s
