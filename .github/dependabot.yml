@@ -6,6 +6,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # faster-whisper 1.2.1 needs tokenizers <1: drop this once it takes 1.x.
+      - dependency-name: tokenizers
+        versions: [">=1"]
+      # A build minimum, not a pin: pip already picks the newest.
+      - dependency-name: setuptools
   - package-ecosystem: github-actions
     directory: /
     schedule:

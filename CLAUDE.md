@@ -8,7 +8,7 @@ A CLI (`organize-files`) and a tkinter app (`file-organizer`, or `--ui`) that cl
 
 **100% local.** The only network access is the one-time model download; `tests/test_quality.py`'s offline guard enforces it. Anything that talks to a server is loopback-only: `--llm-names` posts to 127.0.0.1:11434 with proxies disabled, and the app opens no port. There is deliberately no host option.
 
-Python 3.12+ (`numpy==2.5.1` has no 3.11 wheels).
+Python 3.12+ (numpy 2.5 has no 3.11 wheels).
 
 ## Commands
 
