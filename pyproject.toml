@@ -16,7 +16,7 @@ dependencies = [
     "tokenizers==0.23.3",
     "huggingface_hub==2.4.0",
     "numpy==2.5.5",
-    "pypdf==7.2.0",
+    "pypdf==7.4.2",
     "chardet==7.7.0",
 ]
 
