@@ -528,7 +528,7 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       Built locally in a clean env: 31 s, 246 MB (95 MB as .tar.gz),
       `--version` 0.9.0, and the bundled app analyzed and named the demo
       (YAKE's stopwords made it in via `--collect-data yake`). Windows and
-      macOS builds unverified until the workflow first runs. macOS: unsigned,
+      macOS builds first ran on 2026-12-24 (see Housekeeping). macOS: unsigned,
       arm64 only. Flatpak not done: Linux only and far more work.
 
 ## Housekeeping
@@ -569,6 +569,28 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       `test_into_files_held_out_documents_back` in test_quality.py). Not
       renaming the `document-analyzer` distribution: no PyPI release
       planned (decided 2026-12-19).
+- [x] **Before v0.10.0 (2026-12-24).**
+      - The Windows app could never finish its first run: with no console
+        `sys.stderr` is None (the .exe, pythonw), and huggingface_hub's
+        progress bar crashed writing to it, before the first file was
+        downloaded. The builds only ran `--version`; now each opens the app
+        on the demo with no model cached and waits for its 68 vectors. That
+        step failed on Windows before the fix in `main()` and passes on the
+        three systems after it.
+      - pypdf 7.2.0 (GHSA-vxwm-8m4v-3m2w, high) reads 56 of 381 real PDFs
+        differently: about 10,000 fewer false line breaks, no file with
+        fewer words, 7 with more. Text cache version 3 -> 4.
+      - scikit-learn 1.10.0 and numpy 2.5.5: the demo's folders are the
+        same. Its agreement is 0.896 with each one-off as its own topic
+        (the README's 0.90) and 0.912 with the four as one (the 0.91 in
+        the consensus item).
+      - tokenizers 1.0 waits for faster-whisper (1.2.1 needs <1).
+- [ ] **The map's t-SNE crawls on a busy machine.** It uses a thread per
+      core, and with the CPU taken by other programs (load ~40 on 20 cores)
+      those threads wait for each other: over 40 s for the demo's 68 files,
+      0.5 s with `OMP_NUM_THREADS=1`. The app shows "Analyzing" all along.
+      Same with scikit-learn 1.9.0. Not measured on a big folder, where more
+      threads may pay off.
 
 ## Explicitly not doing (considered, rejected — don't re-propose without new info)
 
