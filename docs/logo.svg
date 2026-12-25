@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges" role="img" aria-label="File Organizer">
+  <!-- The same boxes as app.py's _folder_icon, which docs/icon.png is exported from: change them together. -->
+  <path fill="#1757ac" d="M2 4h12v3h16v21H2z"/>
+  <path fill="#9dc8f7" d="M3 11h9v9H3z"/>
+  <path fill="#519ced" d="M3 21h9v6H3z"/>
+  <path fill="#338ced" d="M13 11h9v6h-9z"/>
+  <path fill="#cce3fd" d="M13 18h9v9h-9z"/>
+  <path fill="#6aabf1" d="M23 11h6v9h-6z"/>
+  <path fill="#fbb315" d="M23 21h6v6h-6z"/>
+</svg>

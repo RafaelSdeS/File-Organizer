@@ -290,17 +290,24 @@ def _title_bar(window, dark):
 
 
 def _folder_icon(master, size):
-    """The app's icon, drawn: a blue folder with three sorted bars on it."""
+    """The app's icon, drawn on a 32x32 grid: a blue folder holding the map's
+    blocks, one of them amber. docs/logo.svg has the same boxes, and
+    docs/icon.png is this at 1024: change them together."""
     image = tk.PhotoImage(master=master, width=size, height=size)
 
-    def box(color, x0, y0, x1, y1):
-        image.put(color, to=(round(x0 * size), round(y0 * size), round(x1 * size), round(y1 * size)))
-    box(BLUES[10], .06, .14, .44, .30)  # tab
-    box(BLUES[10], .06, .24, .94, .86)  # back
-    box(BLUES[7], .06, .36, .94, .86)   # front
-    if size >= 24:
-        for i, end in enumerate((.80, .64, .48)):
-            box(BLUES[0], .18, .47 + i * .12, end, .53 + i * .12)
+    def box(color, *corners):
+        image.put(color, to=tuple(round(c * size / 32) for c in corners))
+    box(BLUES[10], 2, 4, 14, 8)   # tab
+    box(BLUES[10], 2, 7, 30, 28)  # back
+    if size < 32:  # the gaps between blocks would vanish: a plain front
+        box(BLUES[7], 2, 11, 30, 28)
+        return image
+    box(BLUES[2], 3, 11, 12, 20)
+    box(BLUES[5], 3, 21, 12, 27)
+    box(BLUES[6], 13, 11, 22, 17)
+    box(BLUES[0], 13, 18, 22, 27)
+    box(BLUES[4], 23, 11, 29, 20)
+    box(PALETTES["light"]["weak"], 23, 21, 29, 27)
     return image
 
 
@@ -677,7 +684,7 @@ class App(tk.Tk):
                 image.put(self.colors["border"], to=(0, top, width, bottom))
                 image.put(self.colors["weak" if weak else "mark"], to=(0, top, max(1, round(width * key[1] / 10)), bottom))
             else:
-                image = _folder_icon(self, {"folder": line, "logo": 28, "welcome": 72}[kind])
+                image = _folder_icon(self, {"folder": line, "logo": 32, "welcome": 64}[kind])
             self.images[key] = image
         return self.images[key]
 

@@ -39,10 +39,12 @@ jobs:
           cache: pip
       # Core only: no [audio] (audio and video are grouped by name) or [viz]
       # (--report). The embedding model still downloads on the first run.
-      - run: pip install . pyinstaller
+      # pillow: only for PyInstaller to turn icon.png into .ico and .icns.
+      - run: pip install . pyinstaller pillow
       # --collect-data yake: its stopword lists. --copy-metadata: --version
       # reads the installed version. sklearn and onnxruntime have hooks.
-      - run: pyinstaller --name file-organizer --windowed --noconfirm --collect-data yake --copy-metadata document-analyzer packaging/file_organizer.py
+      # --exclude-module PIL: pypdf would pull it into the app.
+      - run: pyinstaller --name file-organizer --windowed --noconfirm --icon docs/icon.png --exclude-module PIL --collect-data yake --copy-metadata document-analyzer packaging/file_organizer.py
       # Imports sklearn, onnxruntime and tokenizers (main.py loads them).
       - if: runner.os == 'Linux'
         run: dist/file-organizer/file-organizer --version && tar -czf ${{ matrix.asset }} -C dist file-organizer

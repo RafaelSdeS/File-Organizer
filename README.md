@@ -1,4 +1,8 @@
+<img src="docs/logo.svg" width="96" alt="">
+
 # File Organizer
+
+**[Website and downloads](https://rafaelsdes.github.io/File-Organizer/)**
 
 [![Tests](https://github.com/RafaelSdeS/File-Organizer/actions/workflows/tests.yml/badge.svg)](https://github.com/RafaelSdeS/File-Organizer/actions/workflows/tests.yml)
 
@@ -74,7 +78,7 @@ The model runs on onnxruntime instead of PyTorch: the same vectors (cosine 1.000
 
 ## Installation
 
-**Without Python** (from v0.10.0 on): download the app for your system from the [releases page](https://github.com/RafaelSdeS/File-Organizer/releases) (`file-organizer-linux.tar.gz`, `file-organizer-windows.zip` or `file-organizer-macos.zip`, about 100 MB), unpack it and run `file-organizer` inside. The command line, audio and video transcription and `--report` aren't in it: for those, install it with Python as below. On macOS the app isn't signed, so the first time right-click it and choose Open; it's built for Apple Silicon. On Windows it isn't signed either: if SmartScreen says "Windows protected your PC", choose More info, then Run anyway.
+**Without Python** (from v0.10.0 on): download the app for your system from the [releases page](https://github.com/RafaelSdeS/File-Organizer/releases) (`file-organizer-linux.tar.gz`, `file-organizer-windows.zip` or `file-organizer-macos.zip`, about 100 MB), unpack it and run `file-organizer` inside. The command line, audio and video transcription and `--report` aren't in it: for those, install it with Python as below. On macOS the app isn't signed: try to open it once, then go to System Settings → Privacy & Security and click Open Anyway (since macOS 15, right-click → Open is no longer enough); it's built for Apple Silicon. On Windows it isn't signed either: if SmartScreen says "Windows protected your PC", choose More info, then Run anyway.
 
 **With Python:** requires Python 3.12+. To use it, install a release with [pipx](https://pipx.pypa.io), which gives the commands an environment of their own (on Debian and Ubuntu a plain `pip install` outside a virtual environment fails with "externally-managed-environment"):
 
@@ -151,7 +155,12 @@ Drag files onto another folder, or right-click for Move to, Open file, Rename, S
 
 Light or dark follows the system (Windows, macOS, GNOME, KDE), or set `--theme light` / `--theme dark` (or `theme = "dark"` in the config file). The button in the corner switches it, and the app remembers the choice until you switch again (`--theme` and the config file still win; delete `~/.local/state/file-organizer/theme` to follow the system again). The window speaks Portuguese on a Portuguese system, and the flags and the config file apply to it as to the command line.
 
-It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install python3-tk`), so nothing else to install and no port or browser involved. On Windows `file-organizer` opens without a console window. On Linux, `cp examples/file-organizer.desktop ~/.local/share/applications/` puts it in the applications menu.
+It's tkinter, which comes with Python (on Debian/Ubuntu: `sudo apt install python3-tk`), so nothing else to install and no port or browser involved. On Windows `file-organizer` opens without a console window. On Linux, these put it in the applications menu, with its icon:
+
+```bash
+install -D examples/file-organizer.desktop -t ~/.local/share/applications/
+install -D docs/logo.svg ~/.local/share/icons/hicolor/scalable/apps/file-organizer.svg
+```
 
 ### Your own folders: `--into`
 
