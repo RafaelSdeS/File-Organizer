@@ -435,10 +435,10 @@ Priority order: **Critical** (can silently destroy or lose user data / crash)
 
 The local competitors (Local-File-Organizer, AI File Sorter, LlamaFS,
 SlothSort...) ask an LLM about each file: a 2-7 GB model, generic
-categories, several with cloud fallbacks. (This said "hours per 1,000
-files", never measured; on a GPU it looks like minutes, see the benchmark
-item below.) This one sees the
-whole collection, runs on a CPU in minutes and measures its own quality.
+categories, several with cloud fallbacks. 1,000 files would take one 8 to
+15 minutes on a laptop GPU and 4 to 5 hours without it (from the benchmark
+below). This one sees the whole collection, runs on a CPU in minutes and
+measures its own quality.
 The items below make "local, provable, learns from your folders" visible.
 No new pip dependency in any of them (the ONNX switch replaces two).
 
@@ -519,28 +519,38 @@ No new pip dependency in any of them (the ONNX switch replaces two).
       ~130 MB vs ~900 MB. Batch 32 was 15% faster but peaked at 2.9 GB, so
       batch 8. The int8 model was 38% faster but 0.987 cosine: rejected.
       Lost: automatic CUDA (onnxruntime-gpu if ever needed).
-- [ ] **Benchmark against an LLM-per-file sorter**, for the README's "why
-      this one" claim. Started 2026-12-24, no LLM result yet:
-      `examples/benchmark_llm.py` is written; the full run is waiting for a
-      machine with free memory.
+- [x] **Benchmark against an LLM-per-file sorter** (2026-12-24), with
+      `examples/benchmark_llm.py`: a tie on the demo, ahead on real
+      documents. By the rule set before measuring (over 0.05 higher on both
+      sets) that is not "groups better" in general, and the README says so.
+
+      | | ours (CPU) | LLM, sees the folders so far (GPU) | LLM, each file alone (GPU) |
+      |---|---|---|---|
+      | Demo, 68 files: agreement | 0.896 | 0.878 | 0.282 |
+      | folders (with one file) | 9 (0) | 18 (8) | 46 (35) |
+      | stability | 0.94, 0.90 | 0.88, 0.87 | order can't matter |
+      | time | 9 s | 31 s | 31 s |
+      | 162 documents: agreement | 0.444 | 0.144 | 0.077 |
+      | folders (with one file) | 11 (0) | 26 (7) | 112 (90) |
+      | stability | 0.86, 0.74 | 0.16, 0.26 | order can't matter |
+      | time | 27 s | 146 s | 139 s |
+
+      - The two stability runs (95% of the files, another order) against the
+        documents' topics: ours 0.425 and 0.478, the LLM 0.242 and 0.258.
       - Setup: Qwen3.5-9B Q4 on llama.cpp, all on an RTX 4060 laptop GPU
-        (5.4 GB of its 8), asked for a folder per file, without and with
-        the list of folders made so far. 10 demo files took 5.8 s, with the
-        same folders when asked again in reverse order.
-      - Our side on the demo: agreement 0.896, stability 0.94 and 0.90,
-        27 s without the cache at load 20, 1.5 GB peak.
-      - The first run ran a 16 GB machine out of memory and got other
+        (5.4 GB of its 8, 0.7 GB of RAM); ours peaked at 1.6 GB of RAM. Load
+        3 to 11 on 20 cores. On the CPU alone the LLM took 14 to 19 s a file
+        (4 demo files).
+      - The documents: up to 15 (pdf, docx, pptx, odt, rtf, md, txt, html;
+        no duplicates) from each project in ~/Documents,
+        `random.Random(0).sample` of the sorted paths, the project as the
+        topic. The demo was used to tune this tool; these weren't.
+      - Limits: one model, one prompt, not changed after seeing scores. The
+        LLM tends to group by subject across projects; with the projects
+        that share a subject counted as one topic it is 0.39 to 0.23.
+      - The first try ran a 16 GB machine out of memory and got other
         programs killed: llama-server keeps past prompts in up to 8 GB of
-        RAM. `--cache-ram 0` turns that off; still, check its memory on a
-        few files before a full run.
-      - Second set, since the demo was used to tune this tool: up to 15
-        documents (pdf, docx, pptx, odt, rtf, md, txt, html; no duplicates)
-        from each project in ~/Documents, `random.Random(0).sample` of the
-        sorted paths, the project as the topic: 162 files, 11 projects.
-      - Decided before measuring: one side groups better only if its
-        agreement is over 0.05 higher on both sets; the prompt doesn't
-        change after seeing scores; times say GPU or CPU and the load; if
-        the LLM wins, the README stops implying otherwise.
+        RAM unless `--cache-ram 0`.
 - [x] **An installer for people without Python** (2026-12-19).
       PyInstaller (one folder, `--windowed`), built by
       `.github/workflows/release.yml` on Linux, Windows and macOS for each

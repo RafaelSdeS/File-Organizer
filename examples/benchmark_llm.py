@@ -102,16 +102,25 @@ def main():
     topics = [file if topic_of[file] == "one-off" else topic_of[file] for file in files]
 
     runs = {}
+
+    def save():  # after every run: a stopped benchmark keeps the finished ones
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as f:
+                json.dump(runs, f, ensure_ascii=False, indent=1)
+
     for method in args.methods.split(","):
         full = random.Random(0).sample(files, len(files))
         load, started = os.getloadavg()[0], time.perf_counter()
         result = METHODS[method](args.folder, full)
         seconds = time.perf_counter() - started
         runs[method] = [result]
+        save()
+        print(f"{method}: full run in {seconds:.0f} s, load {load:.0f}", flush=True)
         if method != "free":  # each file on its own: other files and their order change nothing
             for seed in (1, 2):
                 part = random.Random(seed).sample(files, round(len(files) * .95))
                 runs[method].append(METHODS[method](args.folder, part))
+                save()
         labels = [result[file] for file in files]
         homogeneity, completeness, _ = homogeneity_completeness_v_measure(topics, labels)
         stability = [adjusted_rand_score([result[f] for f in part], list(part.values())) for part in runs[method][1:]]
@@ -123,9 +132,6 @@ def main():
         if method == "ours":
             peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
             print(f"ours: peak memory {peak / 1e9:.1f} GB", flush=True)
-    if args.out:
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump(runs, f, ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

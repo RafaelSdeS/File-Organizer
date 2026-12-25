@@ -6,6 +6,8 @@ A local CLI (and a desktop app, `file-organizer`) that reads the documents in a 
 
 Why this and not an LLM that sorts file by file? It looks at the whole folder at once, so the folders come from your documents, not from a generic list of categories. It runs on a CPU in minutes with a 470 MB model, gives the same answer every time, and can file new documents into the folders you already have (`--into`), so moving a file by hand is all it takes to teach it.
 
+Compared with Qwen3.5-9B asked about each file and shown the folders made so far, it ties on the demo (agreement 0.90 vs 0.88; the demo was used to tune this tool) and is ahead on 162 real documents from 11 projects (0.44 vs 0.14 to 0.26, depending on file order). Those took 27 s on a laptop CPU, against 146 s for the LLM on an RTX 4060. One model and one prompt; `examples/benchmark_llm.py` repeats the test.
+
 `examples/demo/` is a flat folder of 68 Wikipedia excerpts: 8 topics with 8 texts each, half Portuguese and half English, plus 4 one-offs. After `organize-files examples/demo`, with no options:
 
 ```
